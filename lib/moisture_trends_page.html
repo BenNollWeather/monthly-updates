@@ -577,10 +577,9 @@
     const image = withLogo && brand && brand.complete && brand.naturalWidth ? brand : null;
     const logoH = 84;
     const logoW = image ? logoH * (image.naturalWidth / image.naturalHeight) : 0;
-    if (image) ctx.drawImage(image, size - pad - logoW, pad, logoW, logoH);
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
-    const nameMax = size - pad * 2 - (image ? logoW + 28 : 0);
+    const nameMax = size - pad * 2;
     let nameSize = 48;
     ctx.fillStyle = colors.ink;
     ctx.font = '700 ' + nameSize + 'px "Libre Franklin", sans-serif';
@@ -617,11 +616,7 @@
       ctx.fillText(rankPhrase(rank), size - pad, block.y + 44);
       spark(ctx, block.values, pad, block.y + 78, size - pad * 2, 210, colors);
     });
-    ctx.fillStyle = colors.muted;
-    ctx.font = '600 24px "Libre Franklin", sans-serif';
-    ctx.textAlign = "right";
-    ctx.textBaseline = "alphabetic";
-    ctx.fillText("benweather.com", size - pad, size - 58);
+    if (image) ctx.drawImage(image, size - pad - logoW, size - pad - logoH, logoW, logoH);
   }
   function saveCard() {
     if (!place || !series) return;
