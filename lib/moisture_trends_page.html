@@ -575,7 +575,7 @@
     ctx.fillRect(0, 0, size, size);
     const brand = document.querySelector(".brand-mark img");
     const image = withLogo && brand && brand.complete && brand.naturalWidth ? brand : null;
-    const logoH = 84;
+    const logoH = 64;
     const logoW = image ? logoH * (image.naturalWidth / image.naturalHeight) : 0;
     ctx.textBaseline = "top";
     ctx.textAlign = "left";

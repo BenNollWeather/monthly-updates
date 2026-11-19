@@ -217,6 +217,7 @@ class MoisturePageTests(unittest.TestCase):
         self.assertIn("Math.sin(north) - Math.sin(south)", html)
         self.assertNotIn('record.start + "–" + record.end', html)
         self.assertNotIn("GeoNames", html)
+        self.assertIn("const logoH = 64", html)
         self.assertIn("drawImage(image, size - pad - logoW, size - pad - logoH, logoW, logoH)", html)
         self.assertNotIn("drawImage(image, size - pad - logoW, pad, logoW, logoH)", html)
         self.assertNotIn('fillText("benweather.com"', html)
