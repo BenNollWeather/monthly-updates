@@ -52,10 +52,10 @@ def inches_text(value: float) -> str:
     return f"{js_round(value):.2f} in."
 
 
-def year_labels(year: int, month: int) -> tuple[str, str]:
+def year_labels(_year: int, month: int) -> tuple[str, str]:
     month_name = MONTHS[month - 1]
     month_title = f"Precipitable water in {month_name}"
-    year_title = f"Precipitable water in {month_name} {year} compared to historical levels"
+    year_title = "Precipitable water compared to historical levels"
     return month_title, year_title
 
 

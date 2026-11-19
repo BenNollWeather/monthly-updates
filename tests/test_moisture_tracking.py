@@ -49,10 +49,7 @@ class MoistureTrackingTests(unittest.TestCase):
         self.assertEqual(payload["mapTitle"], "Precipitable water percentage of average")
         self.assertEqual(payload["monthTitle"], "Precipitable water in September")
         self.assertEqual(payload["range"], "September moistening stripes")
-        self.assertEqual(
-            payload["yearTitle"],
-            "Precipitable water in September 2026 compared to historical levels",
-        )
+        self.assertEqual(payload["yearTitle"], "Precipitable water compared to historical levels")
         self.assertNotIn("yearHead", payload)
         self.assertNotIn("yearDek", payload)
         series = payload["cycle"]["series"]
@@ -72,14 +69,14 @@ class MoistureTrackingTests(unittest.TestCase):
             year_labels(2026, 12),
             (
                 "Precipitable water in December",
-                "Precipitable water in December 2026 compared to historical levels",
+                "Precipitable water compared to historical levels",
             ),
         )
         self.assertEqual(
             year_labels(2026, 9),
             (
                 "Precipitable water in September",
-                "Precipitable water in September 2026 compared to historical levels",
+                "Precipitable water compared to historical levels",
             ),
         )
 
@@ -141,7 +138,9 @@ class MoistureTrackingTests(unittest.TestCase):
         self.assertNotIn("1.10 in.", month_head)
         self.assertNotIn('class="hero"', html)
         self.assertNotIn("DATA.inchesText", html)
-        self.assertIn("Precipitable water in September 2026 compared to historical levels", html)
+        self.assertIn("Precipitable water compared to historical levels", html)
+        self.assertNotIn("Precipitable water in September 2026 compared to historical levels", html)
+        self.assertIn('const stamp = MONTHS[end] + " " + latest.year;', html)
         self.assertIn(
             'const MONTHS = ["Jan.", "Feb.", "March", "April", "May", "June", "July", "Aug.", "Sept.", "Oct.", "Nov.", "Dec."]',
             html,

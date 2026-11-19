@@ -891,7 +891,9 @@
         ctx.font = font(700, labelSize);
         ctx.textAlign = "left";
         ctx.textBaseline = "bottom";
-        halo(ctx, String(latest.year), xOf(end) + 6, yOf(latest.values[end]) - 8, latest.color, colors.card);
+        const stamp = MONTHS[end] + " " + latest.year;
+        const stampX = Math.min(xOf(end) + 6, box.x + box.w - 6 - ctx.measureText(stamp).width);
+        halo(ctx, stamp, stampX, yOf(latest.values[end]) - 8, latest.color, colors.card);
       }
     }
     ctx.font = font(600, axisSize);
