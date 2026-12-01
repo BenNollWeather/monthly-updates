@@ -118,13 +118,26 @@ class ChooseTests(unittest.TestCase):
 class FieldTests(unittest.TestCase):
     def test_thin_snow_stays_blank_and_a_real_average_is_scored(self):
         clim = _grid([[0.2, 2.0], [3.0, np.nan]])
-        current = _grid([[5.0, 1.0], [0.0, 1.0]])
+        current = _grid([[5.0, 1.0], [0.0, np.nan]])
         perc = percent_field(current, clim)
-        self.assertTrue(np.isnan(perc.values[0, 0]))
+        self.assertAlmostEqual(float(perc.values[0, 0]), 2500.0)
         self.assertEqual(perc.values[0, 1], 50.0)
         self.assertEqual(perc.values[1, 0], 0.0)
         self.assertTrue(np.isnan(perc.values[1, 1]))
-        self.assertEqual(domain_percent(current, clim), 25)
+        self.assertEqual(domain_percent(current, clim), 850)
+
+    def test_an_inch_where_snow_is_unusual_is_shown(self):
+        clim = _grid([[0.0, np.nan], [0.4, 2.0]])
+        current = _grid([[3.0, 2.0], [0.4, 1.0]])
+        perc = percent_field(current, clim)
+        self.assertEqual(float(perc.values[0, 0]), float(SCALE_MAX))
+        self.assertEqual(float(perc.values[0, 1]), float(SCALE_MAX))
+        self.assertTrue(np.isnan(perc.values[1, 0]))
+        self.assertEqual(float(perc.values[1, 1]), 50.0)
+        _meta, encoded = pack_field(perc)
+        image = np.asarray(Image.open(BytesIO(base64.b64decode(encoded))))
+        self.assertEqual(int(image[0, 0]), color_index(SCALE_MAX) + 1)
+        self.assertEqual(int(image[1, 0]), 0)
 
     def test_rank_one_is_the_highest_percent(self):
         rows = rank_seasons([(2024, 80), (2025, 120.2), (2026, 120.2)], 2026)
@@ -244,7 +257,8 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("NOAA/NOHRSC", notes)
         self.assertIn(
             "NOAA/NOHRSC season-to-date snowfall, compared with the "
-            "2008–2025 average where that average is at least 1 inch.",
+            "2008–2025 average. A place is shown when that average is at least 1 inch, "
+            "or when this season has at least 1 inch.",
             html,
         )
         self.assertIn('data-file="snowfall-percent-of-average-by-season.png"', html)

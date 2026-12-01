@@ -7,9 +7,10 @@ not published yet. Completed seasons from 2008 through the year before the
 current one are the average. A day with more than a few missing seasons is
 skipped for the latest day that still has the current file and enough history.
 
-The page draws the map on a canvas. Brown is below average, blue is above,
-and places whose average season-to-date snow is under an inch stay uncolored
-so a trace does not become a huge percent.
+The page draws the map on a canvas. Brown is below average, blue is above.
+A place is colored when its average is at least an inch, or when this season
+has at least an inch. A trace on a small average stays blank. An inch where
+the average is zero or missing is drawn at the top of the scale.
 """
 
 from __future__ import annotations
@@ -329,15 +330,37 @@ def align(data: xr.DataArray, template: xr.DataArray) -> xr.DataArray:
     return data.interp(lat=template.lat, lon=template.lon, method="nearest")
 
 
+def percent_of_average(current: xr.DataArray, clim: xr.DataArray) -> xr.DataArray:
+    """Ratio as a percent. Snow against a zero or missing average sits at the top of the scale."""
+    perc = (current / clim.where(clim > 0)) * np.float32(100)
+    snow_without_average = np.isfinite(current) & (current >= MIN_CLIM_INCHES) & (~np.isfinite(clim) | (clim <= 0))
+    return perc.where(~snow_without_average, np.float32(SCALE_MAX))
+
+
 def percent_field(current: xr.DataArray, clim: xr.DataArray) -> xr.DataArray:
-    """Percent of average. Cells below the inch threshold, and invalid cells, are NaN."""
-    perc = (current / clim) * 100
-    keep = (clim >= MIN_CLIM_INCHES) & np.isfinite(current) & np.isfinite(clim)
-    return perc.where(keep)
+    """Percent of average for the map and the national rank.
+
+    A cell is drawn when its average is at least an inch, or when this season
+    has at least an inch even if snow is unusual there. A smaller amount on a
+    small average stays blank so a trace does not become a huge percent.
+    """
+    has_snow = np.isfinite(current)
+    usual = has_snow & np.isfinite(clim) & (clim >= MIN_CLIM_INCHES)
+    unusual = has_snow & (current >= MIN_CLIM_INCHES) & (~np.isfinite(clim) | (clim < MIN_CLIM_INCHES))
+    return percent_of_average(current, clim).where(usual | unusual)
+
+
+def scored_field(current: xr.DataArray, clim: xr.DataArray) -> xr.DataArray:
+    """Percent of average where the average itself is at least an inch.
+
+    Population and land-area shares stay on this set. Their captions say so.
+    """
+    scored = np.isfinite(current) & np.isfinite(clim) & (clim >= MIN_CLIM_INCHES)
+    return percent_of_average(current, clim).where(scored)
 
 
 def domain_percent(snowfall: xr.DataArray, clim: xr.DataArray) -> int:
-    """Unweighted mean of the percent field, rounded, matching the anomaly runner."""
+    """Unweighted mean of the drawn percent field, rounded, matching the anomaly runner."""
     values = percent_field(snowfall, clim).values
     valid = values[np.isfinite(values)]
     if valid.size == 0:
@@ -415,16 +438,16 @@ def pack_field(perc: xr.DataArray) -> tuple[dict, str]:
 
 def source_line(years: tuple[int, ...] | list[int]) -> str:
     first, last = years[0], years[-1]
+    shown = (
+        "A place is shown when that average is at least 1 inch, "
+        "or when this season has at least 1 inch."
+    )
     expected = list(range(CLIMATOLOGY_FIRST_YEAR, last + 1))
     if list(years) == expected:
-        return (
-            "NOAA/NOHRSC season-to-date snowfall, compared with the "
-            f"{first}–{last} average where that average is at least 1 inch."
-        )
-    return (
-        "NOAA/NOHRSC season-to-date snowfall, compared with "
-        f"{len(years)} seasons from {first} to {last} where that average is at least 1 inch."
-    )
+        compared = f"compared with the {first}–{last} average."
+    else:
+        compared = f"compared with {len(years)} seasons from {first} to {last}."
+    return f"NOAA/NOHRSC season-to-date snowfall, {compared} {shown}"
 
 
 
@@ -499,7 +522,7 @@ def coverage_shares(field: xr.DataArray, clim: xr.DataArray, *, grid=None, land=
     WorldPop count on those cells. The return is (population, land), each an
     integer percent.
     """
-    perc = percent_field(field, clim)
+    perc = scored_field(field, clim)
     if grid is None:
         from lib.population import population_grid
 
