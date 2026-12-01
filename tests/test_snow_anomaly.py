@@ -161,6 +161,19 @@ class FieldTests(unittest.TestCase):
         self.assertEqual(area, int(np.round((south + north) / (south + 2 * north) * 100)))
         self.assertGreater(area, 50)
 
+    def test_an_inch_on_a_small_average_counts_toward_coverage(self):
+        lat = np.array([35.0, 40.0])
+        lon = np.array([-100.0, -90.0])
+        clim = _field([[0.2, 2.0], [2.0, 2.0]], lat, lon)
+        current = _field([[2.0, 1.0], [1.0, 1.0]], lat, lon)
+        grid = (lat, lon, np.array([[30.0, 10.0], [20.0, 40.0]]))
+        land = np.ones((2, 2), dtype=bool)
+        population, area = coverage_shares(current, clim, grid=grid, land=land)
+        self.assertEqual(population, 30)
+        south = np.cos(np.deg2rad(35.0))
+        north = np.cos(np.deg2rad(40.0))
+        self.assertEqual(area, int(np.round(south / (2 * south + 2 * north) * 100)))
+
     def test_just_under_one_hundred_percent_is_not_above_average(self):
         lat = np.array([35.0, 40.0])
         lon = np.array([-100.0, -90.0])
@@ -266,9 +279,15 @@ class PageTests(unittest.TestCase):
         self.assertIn('data-file="snowfall-land-area-above-average.png"', html)
         self.assertIn('data-credit="Data: NOAA/NOHRSC"', html)
         self.assertIn("From Sept. 30 to Nov. 4, 2026", html)
-        self.assertIn("Population where the average is at least 1 inch.", html)
+        self.assertIn(
+            "Population where the average is at least 1 inch, or this season has at least 1 inch.",
+            html,
+        )
         self.assertNotIn("2020 population", html)
-        self.assertIn("Land area where the average is at least 1 inch.", html)
+        self.assertIn(
+            "Land area where the average is at least 1 inch, or this season has at least 1 inch.",
+            html,
+        )
         self.assertIn("li.now .year { color: #1A548E;", html)
         self.assertIn('data-width="82"', html)
         self.assertIn('data-width="30"', html)

@@ -350,15 +350,6 @@ def percent_field(current: xr.DataArray, clim: xr.DataArray) -> xr.DataArray:
     return percent_of_average(current, clim).where(usual | unusual)
 
 
-def scored_field(current: xr.DataArray, clim: xr.DataArray) -> xr.DataArray:
-    """Percent of average where the average itself is at least an inch.
-
-    Population and land-area shares stay on this set. Their captions say so.
-    """
-    scored = np.isfinite(current) & np.isfinite(clim) & (clim >= MIN_CLIM_INCHES)
-    return percent_of_average(current, clim).where(scored)
-
-
 def domain_percent(snowfall: xr.DataArray, clim: xr.DataArray) -> int:
     """Unweighted mean of the drawn percent field, rounded, matching the anomaly runner."""
     values = percent_field(snowfall, clim).values
@@ -517,12 +508,13 @@ def _sample_nearest(values, src_lat, src_lon, dst_lat, dst_lon) -> np.ndarray:
 def coverage_shares(field: xr.DataArray, clim: xr.DataArray, *, grid=None, land=None) -> tuple[int, int]:
     """Population and land-area shares at or above 100% of average.
 
-    Both shares use drawn lower-48 land where the average is at least 1 inch.
-    Land area is weighted by the cosine of latitude. Population is the 2020
+    Both shares use the same cells as the map: drawn lower-48 land where the
+    average is at least an inch, or this season has at least an inch. Land
+    area is weighted by the cosine of latitude. Population is the 2020
     WorldPop count on those cells. The return is (population, land), each an
     integer percent.
     """
-    perc = scored_field(field, clim)
+    perc = percent_field(field, clim)
     if grid is None:
         from lib.population import population_grid
 
@@ -544,13 +536,13 @@ def coverage_shares(field: xr.DataArray, clim: xr.DataArray, *, grid=None, land=
         raise ValueError(f"Sampled field shape {sampled.shape} does not match the population grid")
     eligible = land & np.isfinite(sampled)
     if not np.any(eligible):
-        raise RuntimeError("No snowfall cells met the 1 inch average threshold on drawn land")
+        raise RuntimeError("No drawn snowfall cells fall on land")
     above = eligible & (sampled >= ABOVE_PERCENT)
     weights = np.cos(np.deg2rad(plat))[:, None]
     land_share = float((weights * above).sum() / (weights * eligible).sum() * 100.0)
     counted = float(people[eligible].sum())
     if counted <= 0.0:
-        raise RuntimeError("No population sits where average snowfall is at least 1 inch")
+        raise RuntimeError("No population sits on drawn snowfall cells")
     pop_share = float(people[above].sum() / counted * 100.0)
     return int(np.round(pop_share)), int(np.round(land_share))
 
@@ -644,7 +636,7 @@ def charts_html(
                 on,
                 scale_to_max=False,
                 dek=f"From {window}",
-                credit="Population where the average is at least 1 inch. Above average is 100% or more.",
+                credit="Population where the average is at least 1 inch, or this season has at least 1 inch. Above average is 100% or more.",
                 color=ABOVE_LABEL,
             )
         )
@@ -658,7 +650,7 @@ def charts_html(
                 on,
                 scale_to_max=False,
                 dek=f"From {window}",
-                credit="Land area where the average is at least 1 inch. Above average is 100% or more.",
+                credit="Land area where the average is at least 1 inch, or this season has at least 1 inch. Above average is 100% or more.",
                 color=ABOVE_LABEL,
             )
         )
