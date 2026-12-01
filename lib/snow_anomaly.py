@@ -505,14 +505,15 @@ def _sample_nearest(values, src_lat, src_lon, dst_lat, dst_lon) -> np.ndarray:
     return np.where(valid_y[:, None] & valid_x[None, :], sampled, np.nan)
 
 
-def coverage_shares(field: xr.DataArray, clim: xr.DataArray, *, grid=None, land=None) -> tuple[int, int]:
-    """Population and land-area shares at or above 100% of average.
+def coverage_shares(field: xr.DataArray, clim: xr.DataArray, *, grid=None, land=None) -> tuple[int, int, int]:
+    """Population and land-area shares for the drawn cells.
 
-    Both shares use the same cells as the map: drawn lower-48 land where the
+    The shares use the same cells as the map: drawn lower-48 land where the
     average is at least an inch, or this season has at least an inch. Land
     area is weighted by the cosine of latitude. Population is the 2020
-    WorldPop count on those cells. The return is (population, land), each an
-    integer percent.
+    WorldPop count on those cells. Above average is 100% or more, and below
+    average is under 100%. The return is (population above, land above, land
+    below), each an integer percent.
     """
     perc = percent_field(field, clim)
     if grid is None:
@@ -538,13 +539,16 @@ def coverage_shares(field: xr.DataArray, clim: xr.DataArray, *, grid=None, land=
     if not np.any(eligible):
         raise RuntimeError("No drawn snowfall cells fall on land")
     above = eligible & (sampled >= ABOVE_PERCENT)
+    below = eligible & (sampled < ABOVE_PERCENT)
     weights = np.cos(np.deg2rad(plat))[:, None]
-    land_share = float((weights * above).sum() / (weights * eligible).sum() * 100.0)
+    weight_total = float((weights * eligible).sum())
+    land_above = float((weights * above).sum() / weight_total * 100.0)
+    land_below = float((weights * below).sum() / weight_total * 100.0)
     counted = float(people[eligible].sum())
     if counted <= 0.0:
         raise RuntimeError("No population sits on drawn snowfall cells")
     pop_share = float(people[above].sum() / counted * 100.0)
-    return int(np.round(pop_share)), int(np.round(land_share))
+    return int(np.round(pop_share)), int(np.round(land_above)), int(np.round(land_below))
 
 
 def _rank_list(rows: list[SeasonRank], on: date, *, scale_to_max: bool, color: str | None) -> str:
@@ -611,6 +615,7 @@ def charts_html(
     span: str,
     pop_rows: list[SeasonRank] | None = None,
     land_rows: list[SeasonRank] | None = None,
+    land_below_rows: list[SeasonRank] | None = None,
 ) -> str:
     """The season chart, plus population and land-area coverage when those rows exist."""
     window = _from_to(span)
@@ -652,6 +657,20 @@ def charts_html(
                 dek=f"From {window}",
                 credit="Land area where the average is at least 1 inch, or this season has at least 1 inch. Above average is 100% or more.",
                 color=ABOVE_LABEL,
+            )
+        )
+    if land_below_rows:
+        parts.append(
+            _chart_section(
+                "Percentage of U.S. land area with below-average snowfall",
+                "snowfall-land-area-below-average.png",
+                "Download the below-average land area chart",
+                land_below_rows,
+                on,
+                scale_to_max=False,
+                dek=f"From {window}",
+                credit="Land area where the average is at least 1 inch, or this season has at least 1 inch. Below average is under 100%.",
+                color=BELOW_LABEL,
             )
         )
     return "".join(parts)
@@ -733,6 +752,7 @@ def render_page(
     kind: str = "anomaly",
     pop_rows: list[SeasonRank] | None = None,
     land_rows: list[SeasonRank] | None = None,
+    land_below_rows: list[SeasonRank] | None = None,
 ) -> str:
     from lib.snow_forecast import snow_scale_html
 
@@ -791,7 +811,7 @@ def render_page(
         .replace("__SNOW_SCALE__", snow_scale_html(hidden=not forecast_page))
         .replace("__SCALE__", scale_html(hidden=forecast_page))
         .replace("__RANKS_HIDDEN__", " hidden" if forecast_page else "")
-        .replace("__RANKS__", "" if forecast_page else charts_html(rows, on, span, pop_rows, land_rows))
+        .replace("__RANKS__", "" if forecast_page else charts_html(rows, on, span, pop_rows, land_rows, land_below_rows))
         .replace("__NOTES_HIDDEN__", "" if forecast_page else " hidden")
         .replace("__SOURCE__", shown["source"] if shown else "")
     )
@@ -828,25 +848,29 @@ def build(today: date, work: Path) -> Path:
     pairs = []
     pop_pairs = []
     land_pairs = []
+    land_below_pairs = []
     for year, field in zip(chosen.climatology_years, seasons):
         pairs.append((year, domain_percent(field, clim)))
-        population, area = coverage_shares(field, clim)
+        population, area, below = coverage_shares(field, clim)
         pop_pairs.append((year, population))
         land_pairs.append((year, area))
+        land_below_pairs.append((year, below))
     current_percent = domain_percent(current, clim)
-    population, area = coverage_shares(current, clim)
+    population, area, below = coverage_shares(current, clim)
     pairs.append((chosen.current_year, current_percent))
     pop_pairs.append((chosen.current_year, population))
     land_pairs.append((chosen.current_year, area))
+    land_below_pairs.append((chosen.current_year, below))
     rows = rank_seasons(pairs, chosen.current_year)
     pop_rows = rank_seasons(pop_pairs, chosen.current_year)
     land_rows = rank_seasons(land_pairs, chosen.current_year)
+    land_below_rows = rank_seasons(land_below_pairs, chosen.current_year)
     current_row = next(row for row in rows if row.current)
     perc = percent_field(current, clim)
     colored = float(np.isfinite(perc.values).mean())
     print(f"Colored cells: {colored:.1%} of the grid")
     print(f"Rank {current_row.rank} of {len(rows)} at {current_row.percent}% of average")
-    print(f"Population above average: {population}% ; land area above average: {area}%")
+    print(f"Population above average: {population}% ; land area above average: {area}% ; land area below average: {below}%")
 
     meta, field = pack_field(perc)
     span = format_span(chosen.season_start, chosen.target)
@@ -867,6 +891,7 @@ def build(today: date, work: Path) -> Path:
         forecasts=forecasts,
         pop_rows=pop_rows,
         land_rows=land_rows,
+        land_below_rows=land_below_rows,
     )
     page = work / "index.html"
     page.write_text(render_page(**page_args), encoding="utf-8")

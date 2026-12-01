@@ -27,6 +27,7 @@ from lib.snow_anomaly import (
     SeasonRank,
     choose_target,
     ABOVE_LABEL,
+    BELOW_LABEL,
     color_for,
     color_index,
     coverage_shares,
@@ -154,11 +155,13 @@ class FieldTests(unittest.TestCase):
         current = _field([[3.0, 3.0], [1.0, 2.0]], lat, lon)
         grid = (lat, lon, np.array([[100.0, 50.0], [10.0, 40.0]]))
         land = np.array([[True, False], [True, True]])
-        population, area = coverage_shares(current, clim, grid=grid, land=land)
+        population, area, below = coverage_shares(current, clim, grid=grid, land=land)
         self.assertEqual(population, int(np.round(140 / 150 * 100)))
         south = np.cos(np.deg2rad(30.0))
         north = np.cos(np.deg2rad(50.0))
-        self.assertEqual(area, int(np.round((south + north) / (south + 2 * north) * 100)))
+        total = south + 2 * north
+        self.assertEqual(area, int(np.round((south + north) / total * 100)))
+        self.assertEqual(below, int(np.round(north / total * 100)))
         self.assertGreater(area, 50)
 
     def test_an_inch_on_a_small_average_counts_toward_coverage(self):
@@ -168,11 +171,13 @@ class FieldTests(unittest.TestCase):
         current = _field([[2.0, 1.0], [1.0, 1.0]], lat, lon)
         grid = (lat, lon, np.array([[30.0, 10.0], [20.0, 40.0]]))
         land = np.ones((2, 2), dtype=bool)
-        population, area = coverage_shares(current, clim, grid=grid, land=land)
+        population, area, below = coverage_shares(current, clim, grid=grid, land=land)
         self.assertEqual(population, 30)
         south = np.cos(np.deg2rad(35.0))
         north = np.cos(np.deg2rad(40.0))
-        self.assertEqual(area, int(np.round(south / (2 * south + 2 * north) * 100)))
+        total = 2 * south + 2 * north
+        self.assertEqual(area, int(np.round(south / total * 100)))
+        self.assertEqual(below, int(np.round((south + 2 * north) / total * 100)))
 
     def test_just_under_one_hundred_percent_is_not_above_average(self):
         lat = np.array([35.0, 40.0])
@@ -181,13 +186,13 @@ class FieldTests(unittest.TestCase):
         current = _field([[1.998, 2.0], [2.0, 2.0]], lat, lon)
         grid = (lat, lon, np.ones((2, 2)))
         land = np.ones((2, 2), dtype=bool)
-        population, area = coverage_shares(current, clim, grid=grid, land=land)
+        population, area, below = coverage_shares(current, clim, grid=grid, land=land)
         self.assertEqual(population, 75)
-        self.assertEqual(area, int(np.round(
-            (np.cos(np.deg2rad(40.0)) * 2 + np.cos(np.deg2rad(35.0)))
-            / (np.cos(np.deg2rad(35.0)) * 2 + np.cos(np.deg2rad(40.0)) * 2)
-            * 100
-        )))
+        south = np.cos(np.deg2rad(35.0))
+        north = np.cos(np.deg2rad(40.0))
+        total = south * 2 + north * 2
+        self.assertEqual(area, int(np.round((north * 2 + south) / total * 100)))
+        self.assertEqual(below, int(np.round(south / total * 100)))
 
     def test_scale_runs_from_brown_to_blue(self):
         def rgb(value: str) -> tuple[int, int, int]:
@@ -242,6 +247,7 @@ class PageTests(unittest.TestCase):
         meta, encoded = pack_field(field)
         pop_rows = rank_seasons([(2008, 20), (2025, 40), (2026, 30)], 2026)
         land_rows = rank_seasons([(2008, 10), (2025, 55), (2026, 25)], 2026)
+        land_below_rows = rank_seasons([(2008, 90), (2025, 45), (2026, 75)], 2026)
         html = render_page(
             span="Sept. 30–Nov. 4, 2026",
             rank_label="Rank 2 of 3 · 90% of average",
@@ -253,6 +259,7 @@ class PageTests(unittest.TestCase):
             on=date(2026, 11, 4),
             pop_rows=pop_rows,
             land_rows=land_rows,
+            land_below_rows=land_below_rows,
         )
         nav = html.split('<nav aria-label="Sections">', 1)[1].split("</nav>", 1)[0]
         long_range = nav.split("<summary>Long range</summary>", 1)[1].split("</details>", 1)[0]
@@ -265,6 +272,7 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("Percentage of average snowfall from", html)
         self.assertIn("Percentage of U.S. population with above-average snowfall", html)
         self.assertIn("Percentage of U.S. land area with above-average snowfall", html)
+        self.assertIn("Percentage of U.S. land area with below-average snowfall", html)
         self.assertIn('<section class="notes" hidden>', html)
         notes = html.split('<section class="notes" hidden>', 1)[1].split("</section>", 1)[0]
         self.assertNotIn("NOAA/NOHRSC", notes)
@@ -277,6 +285,7 @@ class PageTests(unittest.TestCase):
         self.assertIn('data-file="snowfall-percent-of-average-by-season.png"', html)
         self.assertIn('data-file="snowfall-population-above-average.png"', html)
         self.assertIn('data-file="snowfall-land-area-above-average.png"', html)
+        self.assertIn('data-file="snowfall-land-area-below-average.png"', html)
         self.assertIn('data-credit="Data: NOAA/NOHRSC"', html)
         self.assertIn("From Sept. 30 to Nov. 4, 2026", html)
         self.assertIn(
@@ -288,11 +297,14 @@ class PageTests(unittest.TestCase):
             "Land area where the average is at least 1 inch, or this season has at least 1 inch.",
             html,
         )
+        self.assertIn("Below average is under 100%.", html)
         self.assertIn("li.now .year { color: #1A548E;", html)
         self.assertIn('data-width="82"', html)
         self.assertIn('data-width="30"', html)
         self.assertIn('data-width="55"', html)
         self.assertIn(f'data-color="{ABOVE_LABEL}"', html)
+        self.assertIn(f'data-color="{BELOW_LABEL}"', html)
+        self.assertIn('data-width="75"', html)
         self.assertIn("function paintRankCard", html)
         self.assertIn(encoded[:40], html)
         self.assertNotIn("snow_anomaly.png", html)
@@ -429,6 +441,7 @@ class PageTests(unittest.TestCase):
             kind="forecast",
             pop_rows=rank_seasons([(2008, 20), (2026, 30)], 2026),
             land_rows=rank_seasons([(2008, 10), (2026, 25)], 2026),
+            land_below_rows=rank_seasons([(2008, 90), (2026, 75)], 2026),
         )
         self.assertIn('<link rel="canonical" href="https://benweather.com/weather/snow-forecast">', forecast_html)
         self.assertIn("<title>Weekly snowfall forecast</title>", forecast_html)
@@ -447,6 +460,8 @@ class PageTests(unittest.TestCase):
         self.assertIn('id="anomaly-ranks" hidden', forecast_html)
         self.assertNotIn("Percentage of average snowfall across the U.S.", forecast_html)
         self.assertNotIn("Percentage of U.S. population with above-average snowfall", forecast_html)
+        self.assertNotIn("Percentage of U.S. land area with below-average snowfall", forecast_html)
+        self.assertNotIn("snowfall-land-area-below-average.png", forecast_html)
         self.assertIn('<section class="notes">', forecast_html)
         self.assertNotIn('<section class="notes" hidden>', forecast_html)
         self.assertNotIn("snowfall-population-above-average.png", forecast_html)
