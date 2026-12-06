@@ -756,12 +756,13 @@
 
   function strokeShore(ctx, lines, project, box) {
     if (!lines || !lines.length) return;
+    const width = Math.max(1.05, box.w / 1200);
     traceLonLines(ctx, lines, project, box, false);
-    ctx.strokeStyle = "rgba(255, 252, 247, 0.9)";
-    ctx.lineWidth = Math.max(2.5, box.w / 280);
+    ctx.strokeStyle = "rgba(255, 252, 247, 0.34)";
+    ctx.lineWidth = width + 0.65;
     ctx.stroke();
-    ctx.strokeStyle = "rgba(18, 28, 40, 0.92)";
-    ctx.lineWidth = Math.max(1.25, box.w / 620);
+    ctx.strokeStyle = "rgba(40, 48, 58, 0.62)";
+    ctx.lineWidth = width;
     ctx.stroke();
   }
 
