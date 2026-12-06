@@ -862,12 +862,14 @@
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
     const shore = typeof COASTS !== "undefined" ? COASTS.slice() : [];
+    const greatLakes = [];
     if (typeof LAKES !== "undefined") {
       LAKES.forEach((ring) => {
-        if (isGreatLake(ring)) shore.push(ring);
+        if (isGreatLake(ring)) greatLakes.push(ring);
       });
     }
     strokeShore(ctx, shore, project, box);
+    strokeQuiet(ctx, greatLakes, project, box, Math.max(0.5, box.w / 2400), 0.28);
     if (geoBorders) {
       strokeQuiet(ctx, geoBorders.countries, project, box, Math.max(0.85, box.w / 1500), 0.48);
       strokeQuiet(ctx, geoBorders.states, project, box, Math.max(0.55, box.w / 2200), 0.34);
