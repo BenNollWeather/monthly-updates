@@ -285,12 +285,17 @@
     for (let i = 0; i < spec.nlat * spec.nlon; i += 1) {
       const bin = pixels.data[i * 4];
       if (!bin) continue;
-      const rgb = bin > colors.length ? over : colors[bin - 1];
+      let rgb = bin > colors.length ? over : colors[bin - 1];
+      let pixelAlpha = alpha;
+      if (spec.kind === "ar") {
+        pixelAlpha = 255;
+        if (bin === 255) rgb = hexToRgb(DATA.land || "#d9dee6");
+      }
       const offset = i * 4;
       painted.data[offset] = rgb[0];
       painted.data[offset + 1] = rgb[1];
       painted.data[offset + 2] = rgb[2];
-      painted.data[offset + 3] = alpha;
+      painted.data[offset + 3] = pixelAlpha;
     }
     ctx.putImageData(painted, 0, 0);
     return canvas;
@@ -535,7 +540,74 @@
     return { canvas: canvas, pad: pad };
   }
 
+  function wrapLon(lon) {
+    let value = lon % 360;
+    if (value < 0) value += 360;
+    return value;
+  }
+
+  function drawGlobalMap(ctx, box, ground) {
+    const xOf = (lon) => box.x + wrapLon(lon) / 360 * box.w;
+    const yOf = (lat) => box.y + (90 - lat) / 180 * box.h;
+    const dark = luminance(ground) < 0.4;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(box.x, box.y, box.w, box.h);
+    ctx.clip();
+    ctx.fillStyle = ground;
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    if (fieldCanvas) {
+      const spec = activeSpec();
+      const dlat = (spec.latNorth - spec.latSouth) / Math.max(1, spec.nlat - 1);
+      const dlon = (spec.lonEast - spec.lonWest) / Math.max(1, spec.nlon - 1);
+      const left = xOf(spec.lonWest - dlon / 2);
+      const right = xOf(spec.lonEast + dlon / 2);
+      const top = yOf(spec.latNorth + dlat / 2);
+      const bottom = yOf(spec.latSouth - dlat / 2);
+      ctx.imageSmoothingEnabled = spec.smooth !== false;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(fieldCanvas, left, top, right - left, bottom - top);
+    }
+    const layers = [];
+    if (typeof COASTS !== "undefined") layers.push(COASTS);
+    if (typeof LAKES !== "undefined") layers.push(LAKES);
+    if (layers.length) {
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.strokeStyle = dark ? "rgba(232,234,238,0.82)" : "rgba(40,46,54,0.82)";
+      ctx.lineWidth = Math.max(1, box.w / 1400);
+      ctx.beginPath();
+      layers.forEach((lines) => {
+        lines.forEach((seg) => {
+          let open = false;
+          let prevLon = null;
+          for (let i = 0; i < seg.length; i += 1) {
+            const lat = seg[i][1];
+            if (lat < -90 || lat > 90) {
+              open = false;
+              prevLon = null;
+              continue;
+            }
+            const lon = wrapLon(seg[i][0]);
+            const jump = prevLon !== null && Math.abs(lon - prevLon) > 180;
+            const point = { x: xOf(lon), y: yOf(lat) };
+            if (!open || jump) ctx.moveTo(point.x, point.y);
+            else ctx.lineTo(point.x, point.y);
+            open = true;
+            prevLon = lon;
+          }
+        });
+      });
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawMap(ctx, box, ground) {
+    if (DATA.global) {
+      drawGlobalMap(ctx, box, ground);
+      return;
+    }
     const west = EXTENT[0];
     const east = EXTENT[1];
     const south = EXTENT[2];
@@ -879,7 +951,7 @@
   }
 
   function discreteKind(spec) {
-    return !!spec && (spec.kind === "snow" || spec.kind === "rain" || spec.kind === "temp");
+    return !!spec && (spec.kind === "snow" || spec.kind === "rain" || spec.kind === "temp" || spec.kind === "ar");
   }
 
   function snowLegendHeight(fonts) {

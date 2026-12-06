@@ -9,6 +9,7 @@ output/
 outputs/
 *.nc
 *.grib
+*.grib2
 *.grb
 *.grb2
 *.idx

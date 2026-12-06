@@ -1223,6 +1223,7 @@ def _site_nav(current: str) -> str:
         "</div>",
         "</details>",
         link("/weather/rain", "Precipitation"),
+        link("/weather/atmospheric-rivers", "Atmospheric rivers"),
         '<details class="menu">',
         "<summary>Temperatures</summary>",
         '<div class="panel">',

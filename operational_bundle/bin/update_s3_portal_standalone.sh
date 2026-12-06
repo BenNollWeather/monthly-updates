@@ -262,6 +262,7 @@ def site_nav(current):
         "</div>",
         "</details>",
         link("/weather/rain", "Precipitation"),
+        link("/weather/atmospheric-rivers", "Atmospheric rivers"),
         '<details class="menu">',
         "<summary>Temperatures</summary>",
         '<div class="panel">',

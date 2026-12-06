@@ -33,7 +33,7 @@ jobs:
       STATUS_S3_PREFIX: ${{ vars.STATUS_S3_PREFIX || 's3://bennollweather/climate_imagery/status' }}
       PRODUCT_ID: weather-forecast
       PRODUCT_SCHEDULE: "02:41, 10:41, 14:41, and 22:41 UTC"
-      PRODUCT_OUTPUTS_JSON: '["s3://bennollweather/rain","s3://bennollweather/temperature-maximum","s3://bennollweather/temperature-minimum"]'
+      PRODUCT_OUTPUTS_JSON: '["s3://bennollweather/rain","s3://bennollweather/temperature-maximum","s3://bennollweather/temperature-minimum","s3://bennollweather/atmospheric-rivers"]'
       MPLCONFIGDIR: /tmp/matplotlib
       MPLBACKEND: Agg
       PYTHONUNBUFFERED: "1"
@@ -79,6 +79,10 @@ jobs:
             --cache-control "no-cache, no-store, must-revalidate" \
             --only-show-errors
           aws s3 cp "$WORK_ROOT/temperature-minimum.html" s3://bennollweather/temperature-minimum \
+            --content-type "text/html; charset=utf-8" \
+            --cache-control "no-cache, no-store, must-revalidate" \
+            --only-show-errors
+          aws s3 cp "$WORK_ROOT/atmospheric-rivers.html" s3://bennollweather/atmospheric-rivers \
             --content-type "text/html; charset=utf-8" \
             --cache-control "no-cache, no-store, must-revalidate" \
             --only-show-errors

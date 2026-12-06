@@ -14,3 +14,4 @@ export MPLBACKEND="${MPLBACKEND:-Agg}"
 export MPLCONFIGDIR="${MPLCONFIGDIR:-/tmp/matplotlib}"
 
 python lib/weather_forecast.py --work "$WORK_ROOT"
+python lib/atmospheric_rivers.py --work "$WORK_ROOT"
