@@ -19,6 +19,7 @@ from lib.atmospheric_rivers import (  # noqa: E402
     PAPER_CREDIT,
     TITLE,
     ar_categories,
+    column_ivt,
     forecast_hours,
     forecast_steps,
     preliminary_category,
@@ -30,6 +31,29 @@ from lib.atmospheric_rivers import (  # noqa: E402
 def _series(hours, values):
     ivt = np.asarray(values, dtype=np.float64).reshape(-1, 1, 1)
     return ar_categories(ivt, hours)[0, 0]
+
+
+class ColumnTests(unittest.TestCase):
+    def test_one_layer_matches_the_hand_integral(self):
+        humidity = np.full((2, 1, 1), 0.01)
+        east = np.full((2, 1, 1), 10.0)
+        north = np.zeros((2, 1, 1))
+        ivt = column_ivt(humidity, east, north, [1000, 850], np.array([[100000.0]]))
+        self.assertAlmostEqual(float(ivt[0, 0]), 0.1 * 15000 / 9.80665, places=4)
+
+    def test_the_integral_stops_at_the_surface(self):
+        humidity = np.full((2, 1, 1), 0.01)
+        east = np.full((2, 1, 1), 10.0)
+        north = np.zeros((2, 1, 1))
+        ivt = column_ivt(humidity, east, north, [1000, 850], np.array([[90000.0]]))
+        self.assertAlmostEqual(float(ivt[0, 0]), 0.05 * 5000 / 9.80665, places=4)
+
+    def test_underground_levels_add_nothing(self):
+        humidity = np.full((2, 1, 1), 0.01)
+        east = np.full((2, 1, 1), 10.0)
+        north = np.zeros((2, 1, 1))
+        ivt = column_ivt(humidity, east, north, [1000, 850], np.array([[80000.0]]))
+        self.assertEqual(float(ivt[0, 0]), 0.0)
 
 
 class ScaleTests(unittest.TestCase):
@@ -121,6 +145,12 @@ class PageTests(unittest.TestCase):
         self.assertFalse(payload["views"]["ecmwf"]["smooth"])
         self.assertNotIn("aifs", payload["views"])
         self.assertIn("function drawGlobalMap", html)
+        self.assertIn("spec.nlon * dlon / 360", html)
+        source = (ROOT / "lib" / "atmospheric_rivers.py").read_text(encoding="utf-8")
+        self.assertNotIn("viwve", source)
+        self.assertNotIn("viwvn", source)
+        self.assertIn('param": ["q", "u", "v"]', source)
+        self.assertIn("DATA.global", html.split("function pinEast", 1)[1].split("function schedule", 1)[0])
         self.assertIn(COASTS, html)
         self.assertNotIn("snow_basemap.js", html)
         self.assertIn('href="/weather/atmospheric-rivers" aria-current="page">Atmospheric rivers</a>', html)

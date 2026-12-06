@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Global atmospheric river categories from the latest operational ECMWF IFS run.
 
-Integrated vapor transport is the magnitude of the eastward and northward
-vertical integrals. Each grid point is scored with the Scripps scale from
+Integrated vapor transport is computed from pressure-level specific humidity
+and wind, because the open-data files do not include the vapor-flux components.
+Each grid point is scored with the Scripps scale from
 Ralph et al. (2019): the peak IVT sets a preliminary category, and the time
 spent at or above 250 kg m-1 s-1 lowers that category when it is under 24
 hours and raises it when it is over 48 hours. The map keeps the highest
@@ -59,6 +60,44 @@ PAPER_CREDIT = (
     "https://doi.org/10.1175/BAMS-D-18-0023.1"
 )
 SHORT_GAP_HOURS = 6.0
+GRAVITY = 9.80665
+# Open data publishes humidity and wind, not the vapor-flux components.
+# These levels hold nearly all of the column.
+IVT_LEVELS_HPA = (1000, 925, 850, 700, 600, 500, 400, 300)
+
+
+def column_ivt(specific_humidity, eastward, northward, levels_hpa, surface_pa) -> np.ndarray:
+    """IVT magnitude in kg m-1 s-1. Levels below the surface are left out."""
+    humidity = np.asarray(specific_humidity, dtype=np.float64)
+    east_wind = np.asarray(eastward, dtype=np.float64)
+    north_wind = np.asarray(northward, dtype=np.float64)
+    levels = np.asarray(levels_hpa, dtype=np.float64)
+    surface = np.asarray(surface_pa, dtype=np.float64)
+    if humidity.shape != east_wind.shape or humidity.shape != north_wind.shape:
+        raise ValueError("Humidity and wind are not on the same grid")
+    if humidity.ndim != 3 or humidity.shape[0] != levels.size:
+        raise ValueError("Humidity must be level, latitude, longitude")
+    if surface.shape != humidity.shape[1:]:
+        raise ValueError("Surface pressure does not match the grid")
+    order = np.argsort(levels)
+    pressure = levels[order] * 100.0
+    humidity = np.array(humidity[order], copy=True)
+    east_wind = np.array(east_wind[order], copy=True)
+    north_wind = np.array(north_wind[order], copy=True)
+    underground = pressure[:, None, None] > surface[None, :, :]
+    humidity = np.where(underground, 0.0, humidity)
+    east_wind = np.where(underground, 0.0, east_wind)
+    north_wind = np.where(underground, 0.0, north_wind)
+    if pressure.size < 2:
+        return np.zeros(surface.shape, dtype=np.float64)
+    top = np.minimum(pressure[:-1, None, None], surface)
+    bottom = np.minimum(pressure[1:, None, None], surface)
+    thickness = np.maximum(bottom - top, 0.0)
+    east_flux = 0.5 * (humidity[:-1] * east_wind[:-1] + humidity[1:] * east_wind[1:])
+    north_flux = 0.5 * (humidity[:-1] * north_wind[:-1] + humidity[1:] * north_wind[1:])
+    east = np.sum(np.nan_to_num(east_flux) * thickness, axis=0) / GRAVITY
+    north = np.sum(np.nan_to_num(north_flux) * thickness, axis=0) / GRAVITY
+    return np.hypot(east, north)
 
 
 def forecast_hours(cycle: datetime) -> int:
@@ -316,18 +355,19 @@ def _latest_cycle() -> datetime:
     for source in SOURCES:
         try:
             found = _client(source).latest(
-                type="fc", stream="oper", step=144, param="viwve", levtype="sfc"
+                type="fc", stream="oper", step=144, param="q", levtype="pl"
             )
             cycle = _as_cycle(found)
-            print(f"IFS latest 144-hour viwve file is {cycle:%Y-%m-%d %H}z via {source}")
+            print(f"IFS latest 144-hour file is {cycle:%Y-%m-%d %H}z via {source}")
             return cycle
         except Exception as exc:
             errors.append(f"{source}: {exc}")
-            print(f"{source} has no IFS 144-hour viwve file yet: {exc}")
+            print(f"{source} has no IFS 144-hour file yet: {exc}")
     raise RuntimeError(f"No recent IFS integrated vapor transport run ({'; '.join(errors)})")
 
 
-def _retrieve(param: str, step: int, target: Path, cycle: datetime, sources: tuple[str, ...]) -> str:
+def _retrieve(request: dict, step: int, target: Path, cycle: datetime, sources: tuple[str, ...]) -> str:
+    label = request["param"]
     errors = []
     for source in sources:
         if target.exists():
@@ -337,91 +377,130 @@ def _retrieve(param: str, step: int, target: Path, cycle: datetime, sources: tup
                 type="fc",
                 stream="oper",
                 step=step,
-                param=param,
-                levtype="sfc",
                 date=cycle.strftime("%Y-%m-%d"),
                 time=cycle.hour,
                 target=str(target),
+                **request,
             )
-            print(f"Downloaded IFS {param} step {step} from {source} at {cycle:%Y-%m-%d %H}z")
+            print(f"Downloaded IFS {label} step {step} from {source} at {cycle:%Y-%m-%d %H}z")
             return source
         except Exception as exc:
             errors.append(f"{source}: {exc}")
-            print(f"{source} IFS {param} step {step} failed: {exc}")
+            print(f"{source} IFS {label} step {step} failed: {exc}")
             if target.exists():
                 target.unlink()
-    raise RuntimeError(f"Could not download IFS {param} step {step} ({'; '.join(errors)})")
+    raise RuntimeError(f"Could not download IFS {label} step {step} ({'; '.join(errors)})")
 
 
-def _field(path: Path, names: tuple[str, ...]):
-    import xarray as xr
+def _compact_units(units: str) -> str:
+    return units.lower().replace("**", "").replace("-", "").replace("/", "").replace(" ", "")
 
-    dataset = xr.open_dataset(path, engine="cfgrib", backend_kwargs={"indexpath": ""})
+
+def _open_grib(path: Path):
+    import warnings
+
+    import cfgrib
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="In a future version of xarray", category=FutureWarning)
+        return cfgrib.open_datasets(str(path), backend_kwargs={"indexpath": ""})
+
+
+def _delete_grib(path: Path) -> None:
+    path.unlink(missing_ok=True)
+    path.with_suffix(path.suffix + ".idx").unlink(missing_ok=True)
+
+
+def _pressure_winds(path: Path):
+    expected = {"q": "kgkg1", "u": "ms1", "v": "ms1"}
+    datasets = _open_grib(path)
     try:
-        chosen = None
-        for name in names:
-            if name in dataset:
-                chosen = dataset[name]
-                break
-        if chosen is None:
-            for variable in dataset.data_vars:
-                short = str(dataset[variable].attrs.get("GRIB_shortName", "")).lower()
-                if short in names:
-                    chosen = dataset[variable]
-                    break
-        if chosen is None:
-            raise ValueError(f"{path.name} has none of {names}")
-        units = str(chosen.attrs.get("units") or chosen.attrs.get("GRIB_units") or "")
-        lat = np.asarray(chosen.latitude.values, dtype=np.float64)
-        lon = np.asarray(chosen.longitude.values, dtype=np.float64)
-        return np.asarray(chosen.values, dtype=np.float64), lat, lon, units
+        if len(datasets) != 1:
+            raise ValueError(f"{path.name} did not open as one pressure-level set")
+        dataset = datasets[0]
+        for name, units_key in expected.items():
+            if name not in dataset:
+                raise ValueError(f"{path.name} is missing {name}")
+            units = str(dataset[name].attrs.get("units") or dataset[name].attrs.get("GRIB_units") or "")
+            if _compact_units(units) != units_key:
+                raise ValueError(f"{name} units are {units}")
+        levels = np.asarray(dataset["isobaricInhPa"].values, dtype=np.float64)
+        wanted = np.asarray(IVT_LEVELS_HPA, dtype=np.float64)
+        if not np.array_equal(np.sort(levels), np.sort(wanted)):
+            raise ValueError(f"Pressure levels are {levels.tolist()}")
+        order = [int(np.flatnonzero(np.isclose(levels, level))[0]) for level in wanted]
+        humidity = np.asarray(dataset["q"].values, dtype=np.float64)[order]
+        east = np.asarray(dataset["u"].values, dtype=np.float64)[order]
+        north = np.asarray(dataset["v"].values, dtype=np.float64)[order]
+        lat = np.asarray(dataset["latitude"].values, dtype=np.float64)
+        lon = np.asarray(dataset["longitude"].values, dtype=np.float64)
+        return humidity, east, north, lat, lon
     finally:
-        dataset.close()
+        for dataset in datasets:
+            dataset.close()
+
+
+def _surface_field(path: Path, name: str):
+    datasets = _open_grib(path)
+    try:
+        dataset = datasets[0]
+        if name not in dataset:
+            raise ValueError(f"{path.name} is missing {name}")
+        values = np.squeeze(np.asarray(dataset[name].values, dtype=np.float64))
+        lat = np.asarray(dataset["latitude"].values, dtype=np.float64)
+        lon = np.asarray(dataset["longitude"].values, dtype=np.float64)
+        units = str(dataset[name].attrs.get("units") or dataset[name].attrs.get("GRIB_units") or "")
+        return values, lat, lon, units
+    finally:
+        for dataset in datasets:
+            dataset.close()
+
+
+def _same_grid(shape, lat, lon, reference_lat, reference_lon) -> bool:
+    return shape == (reference_lat.size, reference_lon.size) and np.allclose(lat, reference_lat) and np.allclose(lon, reference_lon)
 
 
 def _load_cycle(directory: Path, cycle: datetime) -> dict:
     hours = forecast_hours(cycle)
     steps = forecast_steps(hours)
     preferred: tuple[str, ...] = SOURCES
-    east_rows = []
-    north_rows = []
+    rows = []
     lat = lon = None
+    wind_request = {"param": ["q", "u", "v"], "levtype": "pl", "levelist": list(IVT_LEVELS_HPA)}
     for step in steps:
-        east_path = directory / f"viwve-{step}.grib2"
-        north_path = directory / f"viwvn-{step}.grib2"
+        wind_path = directory / f"quv-{step}.grib2"
+        pressure_path = directory / f"sp-{step}.grib2"
         try:
-            source = _retrieve("viwve", step, east_path, cycle, preferred)
+            source = _retrieve(wind_request, step, wind_path, cycle, preferred)
             preferred = (source, *tuple(item for item in SOURCES if item != source))
-            _retrieve("viwvn", step, north_path, cycle, preferred)
-            east, east_lat, east_lon, east_units = _field(east_path, ("viwve", "p71.162"))
-            north, north_lat, north_lon, north_units = _field(north_path, ("viwvn", "p72.162"))
-            if east.shape != north.shape or not np.allclose(east_lat, north_lat) or not np.allclose(east_lon, north_lon):
-                raise ValueError(f"Step {step} vapor-flux components are not on the same grid")
+            _retrieve({"param": "sp", "levtype": "sfc"}, step, pressure_path, cycle, preferred)
+            humidity, east, north, wind_lat, wind_lon = _pressure_winds(wind_path)
+            surface, surface_lat, surface_lon, surface_units = _surface_field(pressure_path, "sp")
+            if _compact_units(surface_units) != "pa":
+                raise ValueError(f"Surface pressure units are {surface_units}")
+            if not _same_grid(humidity.shape[1:], wind_lat, wind_lon, wind_lat, wind_lon):
+                raise ValueError(f"Step {step} humidity is not a latitude-longitude grid")
+            if surface.shape != humidity.shape[1:] or not np.allclose(surface_lat, wind_lat) or not np.allclose(surface_lon, wind_lon):
+                raise ValueError(f"Step {step} surface pressure is not on the wind grid")
             if lat is None:
-                lat, lon = east_lat, east_lon
-            elif east.shape != (lat.size, lon.size) or not np.allclose(east_lat, lat) or not np.allclose(east_lon, lon):
+                lat, lon = wind_lat, wind_lon
+            elif not _same_grid(humidity.shape[1:], wind_lat, wind_lon, lat, lon):
                 raise ValueError(f"Step {step} is not on the first-step grid")
-            east_rows.append(east)
-            north_rows.append(north)
-            print(f"Step {step} units {east_units} and {north_units}")
+            ivt = column_ivt(humidity, east, north, IVT_LEVELS_HPA, surface)
+            rows.append(np.asarray(ivt, dtype=np.float32))
+            print(f"Step {step} peak IVT {float(np.nanmax(ivt)):.0f} kg m-1 s-1")
         finally:
-            east_path.unlink(missing_ok=True)
-            north_path.unlink(missing_ok=True)
-            east_path.with_suffix(east_path.suffix + ".idx").unlink(missing_ok=True)
-            north_path.with_suffix(north_path.suffix + ".idx").unlink(missing_ok=True)
+            _delete_grib(wind_path)
+            _delete_grib(pressure_path)
     mask_path = directory / "lsm.grib2"
     try:
-        _retrieve("lsm", 0, mask_path, cycle, preferred)
-        mask, mask_lat, mask_lon, _units = _field(mask_path, ("lsm",))
+        _retrieve({"param": "lsm", "levtype": "sfc"}, 0, mask_path, cycle, preferred)
+        mask, mask_lat, mask_lon, _units = _surface_field(mask_path, "lsm")
     finally:
-        mask_path.unlink(missing_ok=True)
-        mask_path.with_suffix(mask_path.suffix + ".idx").unlink(missing_ok=True)
-    if mask.shape != east_rows[0].shape or not np.allclose(mask_lat, lat) or not np.allclose(mask_lon, lon):
-        raise ValueError("The land mask is not on the vapor-flux grid")
-    east = np.stack(east_rows)
-    north = np.stack(north_rows)
-    ivt = np.hypot(east, north)
-    categories = ar_categories(ivt, steps)
+        _delete_grib(mask_path)
+    if mask.shape != rows[0].shape or not np.allclose(mask_lat, lat) or not np.allclose(mask_lon, lon):
+        raise ValueError("The land mask is not on the vapor-transport grid")
+    categories = ar_categories(np.stack(rows), steps)
     return {
         "cycle": cycle,
         "hours": hours,

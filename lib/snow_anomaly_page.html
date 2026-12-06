@@ -560,13 +560,16 @@
       const spec = activeSpec();
       const dlat = (spec.latNorth - spec.latSouth) / Math.max(1, spec.nlat - 1);
       const dlon = (spec.lonEast - spec.lonWest) / Math.max(1, spec.nlon - 1);
-      const left = xOf(spec.lonWest - dlon / 2);
-      const right = xOf(spec.lonEast + dlon / 2);
+      // Cell edges stay unwrapped. wrapLon() on a 0–360° grid sends the
+      // western edge to the eastern side and the field collapses to a sliver.
+      const west = wrapLon(spec.lonWest);
+      const left = box.x + (west - dlon / 2) / 360 * box.w;
+      const drawW = spec.nlon * dlon / 360 * box.w;
       const top = yOf(spec.latNorth + dlat / 2);
       const bottom = yOf(spec.latSouth - dlat / 2);
       ctx.imageSmoothingEnabled = spec.smooth !== false;
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(fieldCanvas, left, top, right - left, bottom - top);
+      ctx.drawImage(fieldCanvas, left, top, drawW, bottom - top);
     }
     const layers = [];
     if (typeof COASTS !== "undefined") layers.push(COASTS);
@@ -1142,7 +1145,10 @@
     if (pinned) return;
     const scroller = document.getElementById("map-scroll");
     if (!scroller || scroller.scrollWidth <= scroller.clientWidth + 1) return;
-    scroller.scrollLeft = scroller.scrollWidth;
+    // The U.S. map keeps the East in view. A global map opens on the Pacific.
+    scroller.scrollLeft = DATA.global
+      ? Math.max(0, (scroller.scrollWidth - scroller.clientWidth) / 2)
+      : scroller.scrollWidth;
     pinned = scroller.scrollLeft > 0;
   }
 
