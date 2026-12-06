@@ -54,9 +54,9 @@ IVT_MIN = 250.0
 # A breakpoint opens the next category. 1,250 and above is category 5.
 IVT_EDGES = (250.0, 500.0, 750.0, 1000.0, 1250.0)
 CATEGORY_NAMES = ("", "Weak", "Moderate", "Strong", "Extreme", "Exceptional")
-# Five stops from the NASA precipitation ramp used on the weekly rain map.
-# The pale mint and yellow stops are left out so neighboring categories stay distinct.
-COLORS = ["#00546C", "#039DC4", "#25C403", "#FF8400", "#FF1E00"]
+# NASA precipitation hues. Each step changes color, and none of them is neon
+# or pale enough to disappear on the land.
+COLORS = ["#1A7390", "#14A4CC", "#2E8A3A", "#E06A00", "#D6251C"]
 LABELS = [f"{index} {CATEGORY_NAMES[index]}" for index in range(1, 6)]
 # Equal Earth (Šavrič, Patterson, Jenny), Pacific-centered. Poles are short lines.
 EQUAL_EARTH_A = (1.340264, -0.081106, 0.000893, 0.003796)

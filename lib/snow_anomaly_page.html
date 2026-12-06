@@ -743,15 +743,14 @@
     });
   }
 
-  function strokeHalo(ctx, lines, project, box, weight) {
+  function strokeQuiet(ctx, lines, project, box, width, inkAlpha) {
     if (!lines || !lines.length) return;
-    const ink = Math.max(0.8, box.w / 900) * weight;
     traceLonLines(ctx, lines, project, box, true);
-    ctx.strokeStyle = "rgba(255, 252, 247, 0.82)";
-    ctx.lineWidth = ink * 2.1;
+    ctx.strokeStyle = "rgba(255, 252, 247, 0.28)";
+    ctx.lineWidth = width + 0.7;
     ctx.stroke();
-    ctx.strokeStyle = "rgba(18, 28, 40, 0.78)";
-    ctx.lineWidth = ink;
+    ctx.strokeStyle = "rgba(58, 66, 76, " + inkAlpha + ")";
+    ctx.lineWidth = width;
     ctx.stroke();
   }
 
@@ -869,8 +868,8 @@
     }
     strokeShore(ctx, shore, project, box);
     if (geoBorders) {
-      strokeHalo(ctx, geoBorders.countries, project, box, 1);
-      strokeHalo(ctx, geoBorders.states, project, box, 0.7);
+      strokeQuiet(ctx, geoBorders.countries, project, box, Math.max(0.85, box.w / 1500), 0.48);
+      strokeQuiet(ctx, geoBorders.states, project, box, Math.max(0.55, box.w / 2200), 0.34);
     }
     ctx.restore();
   }
