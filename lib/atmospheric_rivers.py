@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import shutil
 import sys
 from datetime import datetime, timedelta
@@ -47,13 +48,18 @@ BLANK_PNG = (
 BLANK_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 FRAME = (0.0, 360.0, -90.0, 90.0)
 LAND_BIN = 255
-LAND_COLOR = "#d9dee6"
+# Same neutral land as the climate headlines maps.
+LAND_COLOR = "#E8E6E0"
 IVT_MIN = 250.0
 # A breakpoint opens the next category. 1,250 and above is category 5.
 IVT_EDGES = (250.0, 500.0, 750.0, 1000.0, 1250.0)
 CATEGORY_NAMES = ("", "Weak", "Moderate", "Strong", "Extreme", "Exceptional")
-COLORS = ["#2F6FBB", "#3E9B4A", "#E2B400", "#E36A12", "#C4232C"]
-LABELS = ["1 Weak", "2 Moderate", "3 Strong", "4 Extreme", "5 Exceptional"]
+# Five stops from the NASA precipitation ramp used on the weekly rain map.
+# The pale mint and yellow stops are left out so neighboring categories stay distinct.
+COLORS = ["#00546C", "#039DC4", "#25C403", "#FF8400", "#FF1E00"]
+LABELS = [f"{index} {CATEGORY_NAMES[index]}" for index in range(1, 6)]
+# Equal Earth (Šavrič, Patterson, Jenny), Pacific-centered. Poles are short lines.
+EQUAL_EARTH_A = (1.340264, -0.081106, 0.000893, 0.003796)
 PAPER_CREDIT = (
     "Ralph, F. M., and Coauthors, 2019: A scale to characterize the strength "
     "and impacts of atmospheric rivers. Bull. Amer. Meteor. Soc., 100, 269–289, "
@@ -187,11 +193,20 @@ def ar_categories(ivt, hours) -> np.ndarray:
     return best
 
 
+def equal_earth_aspect() -> float:
+    """Width over height of the Pacific-centered Equal Earth bounding box."""
+    a1, a2, a3, a4 = EQUAL_EARTH_A
+    theta = math.asin(math.sqrt(3) / 2)
+    y_limit = a1 * theta + a2 * theta**3 + a3 * theta**7 + a4 * theta**9
+    x_limit = (2 * math.sqrt(3) * math.pi) / (3 * a1)
+    return x_limit / y_limit
+
+
 def rank_text(categories) -> str:
     strongest = int(np.max(categories)) if np.size(categories) else 0
     if strongest < 1:
         return "No atmospheric river"
-    return f"Strongest category {strongest}, {CATEGORY_NAMES[strongest]}"
+    return "Categorized by strength"
 
 
 def window_phrase(cycle: datetime, hours: int) -> str:
@@ -303,6 +318,7 @@ def render_page(cycle: datetime, hours: int, categories, lat, lon, land) -> str:
         "alt": view["alt"],
         "frame": list(FRAME),
         "extent": list(FRAME),
+        "aspect": equal_earth_aspect(),
         "nlat": view["nlat"],
         "nlon": view["nlon"],
         "latNorth": view["latNorth"],

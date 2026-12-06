@@ -16,13 +16,16 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lib.atmospheric_rivers import (  # noqa: E402
+    COLORS,
     PAPER_CREDIT,
     TITLE,
     ar_categories,
     column_ivt,
+    equal_earth_aspect,
     forecast_hours,
     forecast_steps,
     preliminary_category,
+    rank_text,
     render_page,
     window_phrase,
 )
@@ -145,7 +148,16 @@ class PageTests(unittest.TestCase):
         self.assertFalse(payload["views"]["ecmwf"]["smooth"])
         self.assertNotIn("aifs", payload["views"])
         self.assertIn("function drawGlobalMap", html)
-        self.assertIn("spec.nlon * dlon / 360", html)
+        self.assertIn("function projectEqualEarth", html)
+        self.assertIn("1.340264", html)
+        self.assertIn("/climate/land.json", html)
+        self.assertIn("/climate/borders.json", html)
+        self.assertIn("area >= 3", html)
+        self.assertAlmostEqual(payload["aspect"], equal_earth_aspect(), places=6)
+        self.assertGreater(payload["aspect"], 2.05)
+        self.assertLess(payload["aspect"], 2.06)
+        self.assertEqual(payload["colors"], COLORS)
+        self.assertEqual(payload["land"], "#E8E6E0")
         source = (ROOT / "lib" / "atmospheric_rivers.py").read_text(encoding="utf-8")
         self.assertNotIn("viwve", source)
         self.assertNotIn("viwvn", source)
@@ -162,10 +174,12 @@ class PageTests(unittest.TestCase):
         self.assertIn("integrated vapor transport", visible)
         self.assertEqual(payload["views"]["ecmwf"]["cardNote"], PAPER_CREDIT)
         self.assertIn("https://doi.org/10.1175/BAMS-D-18-0023.1", payload["views"]["ecmwf"]["cardNote"])
-        self.assertIn("Strongest category 4, Extreme", payload["rank"])
+        self.assertEqual(payload["rank"], "Categorized by strength")
+        self.assertEqual(rank_text(np.zeros((2, 2))), "No atmospheric river")
         weather = html.split("<summary>Weather</summary>", 1)[1].split("<summary>Graphics</summary>", 1)[0]
-        self.assertLess(weather.index('href="/weather/rain"'), weather.index('href="/weather/atmospheric-rivers"'))
-        self.assertLess(weather.index("Atmospheric rivers"), weather.index("<summary>Temperatures</summary>"))
+        self.assertLess(weather.index('href="/weather/temperature-minimum"'), weather.index('href="/weather/atmospheric-rivers"'))
+        self.assertLess(weather.index("<summary>Temperatures</summary>"), weather.index("Atmospheric rivers"))
+        self.assertEqual(weather.count('href="/weather/atmospheric-rivers"'), 1)
 
     def test_workflow_publishes_html_and_does_not_keep_grib(self):
         workflow = (ROOT / ".github/workflows/weather-forecast.yml").read_text(encoding="utf-8")
@@ -185,12 +199,12 @@ class PageTests(unittest.TestCase):
         ):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertLess(
-                text.index('link("/weather/rain", "Precipitation")'),
+                text.index('link("/weather/temperature-minimum", "Minimum")'),
                 text.index('link("/weather/atmospheric-rivers", "Atmospheric rivers")'),
             )
             self.assertLess(
                 text.index('link("/weather/atmospheric-rivers", "Atmospheric rivers")'),
-                text.index('link("/weather/temperature-maximum", "Maximum")'),
+                text.index("<summary>Graphics</summary>"),
             )
 
 
