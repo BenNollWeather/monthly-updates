@@ -178,8 +178,10 @@ class PageTests(unittest.TestCase):
         self.assertEqual(rank_text(np.zeros((2, 2))), "No atmospheric river")
         weather = html.split("<summary>Weather</summary>", 1)[1].split("<summary>Graphics</summary>", 1)[0]
         self.assertLess(weather.index('href="/weather/temperature-minimum"'), weather.index('href="/weather/atmospheric-rivers"'))
+        self.assertLess(weather.index('href="/weather/atmospheric-rivers"'), weather.index('href="/weather/snow-day">Snow day</a>'))
         self.assertLess(weather.index("<summary>Temperatures</summary>"), weather.index("Atmospheric rivers"))
         self.assertEqual(weather.count('href="/weather/atmospheric-rivers"'), 1)
+        self.assertEqual(weather.count('href="/weather/snow-day"'), 1)
 
     def test_workflow_publishes_html_and_does_not_keep_grib(self):
         workflow = (ROOT / ".github/workflows/weather-forecast.yml").read_text(encoding="utf-8")
@@ -204,6 +206,10 @@ class PageTests(unittest.TestCase):
             )
             self.assertLess(
                 text.index('link("/weather/atmospheric-rivers", "Atmospheric rivers")'),
+                text.index('link("/weather/snow-day", "Snow day")'),
+            )
+            self.assertLess(
+                text.index('link("/weather/snow-day", "Snow day")'),
                 text.index("<summary>Graphics</summary>"),
             )
 
