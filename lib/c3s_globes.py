@@ -1231,7 +1231,7 @@ def _site_nav(current: str) -> str:
         "</div>",
         "</details>",
         link("/weather/atmospheric-rivers", "Atmospheric rivers"),
-        link("/weather/snow-day", "Snow day"),
+        link("/weather/snow-day", "Snow day predictor"),
         "</div>",
         "</details>",
         '<details class="menu">',
