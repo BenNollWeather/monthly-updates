@@ -1,0 +1,10 @@
+{
+  "source": ["aws.s3"],
+  "detail-type": ["Object Created"],
+  "detail": {
+    "bucket": {"name": ["bennollweather"]},
+    "object": {
+      "key": [{"prefix": "climate_imagery/"}]
+    }
+  }
+}

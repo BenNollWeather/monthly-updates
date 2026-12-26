@@ -1,0 +1,65 @@
+name: Climate gallery
+
+on:
+  # EventBridge rule monthly-updates-climate-gallery fires this when an
+  # object is created under climate_imagery/. Image files rebuild the
+  # climate-stuff page. Other files, including this page's index.html,
+  # are ignored so the upload does not start another rebuild.
+  workflow_dispatch:
+    inputs:
+      object_key:
+        description: "S3 key that changed. Empty rebuilds the gallery."
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      rebuild: ${{ steps.check.outputs.rebuild }}
+    steps:
+      - name: Keep image uploads
+        id: check
+        env:
+          OBJECT_KEY: ${{ inputs.object_key }}
+        run: |
+          key=$(printf '%s' "$OBJECT_KEY" | tr '[:upper:]' '[:lower:]')
+          case "$key" in
+            ""|climate_imagery/*.png|climate_imagery/*.jpg|climate_imagery/*.jpeg|climate_imagery/*.gif|climate_imagery/*.webp|climate_imagery/*.svg)
+              echo "Gallery image: ${OBJECT_KEY:-<manual>}"
+              echo "rebuild=true" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Not a gallery image: $OBJECT_KEY"
+              echo "rebuild=false" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
+  publish:
+    needs: gate
+    if: needs.gate.outputs.rebuild == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: climate-gallery
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure temporary AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+          role-session-name: climate-gallery-${{ github.run_id }}
+
+      - name: Rebuild the climate-stuff gallery
+        run: |
+          if [[ -z "${AWS_PROFILE:-}" ]]; then unset AWS_PROFILE; fi
+          ONLY_GALLERY=climate_imagery bash operational_bundle/bin/update_s3_portal_standalone.sh

@@ -525,6 +525,22 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("snow_anomaly.png", workflow)
         self.assertIn("workflow_dispatch", workflow)
 
+    def test_climate_gallery_rebuilds_from_new_images(self):
+        workflow = (ROOT / ".github/workflows/climate-gallery.yml").read_text(encoding="utf-8")
+        pattern = json.loads((ROOT / ".github/climate-gallery-event.json").read_text(encoding="utf-8"))
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("ONLY_GALLERY=climate_imagery", workflow)
+        self.assertIn("workflow_dispatch", workflow)
+        self.assertIn("monthly-updates-climate-gallery", workflow)
+        self.assertNotIn("cron:", workflow)
+        self.assertEqual(pattern["source"], ["aws.s3"])
+        self.assertEqual(pattern["detail-type"], ["Object Created"])
+        self.assertEqual(pattern["detail"]["object"]["key"], [{"prefix": "climate_imagery/"}])
+        self.assertIn("climate_imagery/*.png", workflow)
+        self.assertIn("climate_imagery/*.jpg", workflow)
+        self.assertNotIn("climate_imagery/*.html", workflow)
+        self.assertIn("| Climate stuff | When a new image is added under climate_imagery |", readme)
+
     def test_a_gap_in_the_record_is_named(self):
         text = source_line((2009, 2010, 2012))
         self.assertIn("3 seasons from 2009 to 2012", text)

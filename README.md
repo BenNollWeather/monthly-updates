@@ -23,3 +23,4 @@ EventBridge starts the daily snow, rainfall, temperature, and ocean jobs. Foreca
 | NMME | 15:17 on the 8th | The ensemble mean is usually posted that day |
 | C3S multi-model | 12:47 on the 10th | The remaining centres are typically in by 12:30 |
 | Climate headlines | 00:47 on the 11th | Twelve hours after the C3S imagery |
+| Climate stuff | When a new image is added under climate_imagery | Rebuilds /graphics/climate-stuff from that folder. The snow basemap files stay off the page. |
