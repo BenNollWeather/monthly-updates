@@ -435,6 +435,10 @@ def _prefer_ipv4() -> None:
     socket.getaddrinfo = getaddrinfo
 
 
+class DownloadError(RuntimeError):
+    pass
+
+
 def _fetch(url: str, dest: Path | None = None) -> bytes:
     _prefer_ipv4()
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -453,7 +457,7 @@ def _fetch(url: str, dest: Path | None = None) -> bytes:
         except Exception as exc:
             last_error = exc
             print(f"fetch failed ({attempt + 1}/3) {url[:140]} {exc}", flush=True)
-    raise RuntimeError(f"Could not download {url[:180]}: {last_error}")
+    raise DownloadError(f"Could not download {url[:180]}: {last_error}") from last_error
 
 
 def latest_time(dataset: str) -> str:
@@ -1025,36 +1029,100 @@ def _save(image: Image.Image, path: Path) -> None:
     image.save(path, format="PNG", compress_level=6)
 
 
+def previous_heatwave_view() -> dict:
+    """Keep the marine heatwave view from the previously published page."""
+    try:
+        request = urllib.request.Request(
+            "https://bennollweather.s3.amazonaws.com/climate/oceans",
+            headers={"User-Agent": USER_AGENT},
+        )
+        with urllib.request.urlopen(request, timeout=30) as response:
+            page = response.read().decode("utf-8")
+        marker = "const VIEWS = "
+        start = page.index(marker) + len(marker)
+        views, _ = json.JSONDecoder().raw_decode(page[start:])
+        previous = views["heatwaves"]
+        keys = ("src", "card", "filename", "dek", "source", "alt", "legend")
+        if not all(isinstance(previous.get(key), str) for key in keys):
+            raise ValueError("The previous marine heatwave view is incomplete")
+    except Exception as exc:
+        print(f"WARNING: Could not read the previous marine heatwave view: {exc}", flush=True)
+        previous = {
+            "src": f"{PAGE_PATH}/heatwaves.png",
+            "card": f"{PAGE_PATH}/heatwaves-4k.png",
+            "filename": "ocean-marine-heatwaves.png",
+            "dek": "Marine heatwaves",
+            "source": "NOAA Coral Reef Watch marine heatwaves. Previously published map.",
+            "alt": (
+                "Global marine heatwaves. "
+                "NOAA Coral Reef Watch categories run from moderate through beyond extreme."
+            ),
+            "legend": legend_html("heatwaves"),
+        }
+    return {**previous, "id": "heatwaves", "label": "Marine heatwaves", "title": "Marine heatwaves"}
+
+
+def _is_connection_error(exc: Exception) -> bool:
+    cause = exc.__cause__
+    if isinstance(cause, urllib.error.HTTPError):
+        return False
+    if isinstance(cause, urllib.error.URLError):
+        cause = cause.reason
+    return isinstance(cause, (TimeoutError, ConnectionError, socket.gaierror))
+
+
 def build(work: Path) -> None:
     work.mkdir(parents=True, exist_ok=True)
+    skipped = work / "heatwaves-skipped"
+    skipped.unlink(missing_ok=True)
     mur_stamp = latest_time(MUR_DATASET)
-    mhw_stamp = latest_time(MHW_DATASET)
+    mhw_stamp = None
+    last_error: Exception | None = None
+    try:
+        mhw_stamp = latest_time(MHW_DATASET)
+    except DownloadError as exc:
+        last_error = exc
     print(f"MUR {mur_stamp}", flush=True)
-    print(f"MHW {mhw_stamp}", flush=True)
+    if mhw_stamp is not None:
+        print(f"MHW {mhw_stamp}", flush=True)
     mur_path = work / "mur.nc"
     _fetch(mur_url(mur_stamp), mur_path)
     mur = read_mur(mur_path)
     heat = None
-    last_error: Exception | None = None
-    for stride in (5, 10, 8, 4):
-        try:
-            path = work / f"mhw-s{stride}.nc"
-            _fetch(mhw_url(mhw_stamp, stride), path)
-            heat = read_mhw(path)
-            print(f"MHW stride {stride}", flush=True)
-            break
-        except Exception as exc:
-            last_error = exc
-            print(f"MHW stride {stride} failed: {exc}", flush=True)
+    download_failed = mhw_stamp is None
+    if mhw_stamp is not None:
+        for stride in (5, 10, 8, 4):
+            try:
+                path = work / f"mhw-s{stride}.nc"
+                _fetch(mhw_url(mhw_stamp, stride), path)
+                heat = read_mhw(path)
+                print(f"MHW stride {stride}", flush=True)
+                break
+            except Exception as exc:
+                last_error = exc
+                download_failed = isinstance(exc, DownloadError)
+                print(f"MHW stride {stride} failed: {exc}", flush=True)
+                if isinstance(exc, DownloadError) and _is_connection_error(exc):
+                    break
     if heat is None:
-        raise SystemExit(f"Marine heatwave grid failed: {last_error}")
+        if not download_failed:
+            raise SystemExit(f"Marine heatwave grid failed: {last_error}")
+        print(
+            f"WARNING: PacIOOS marine heatwave data could not be downloaded: {last_error}. "
+            "Skipping the marine heatwave maps and keeping the previously published images.",
+            flush=True,
+        )
+        skipped.write_text("PacIOOS download failed\n", encoding="utf-8")
+        for name in ("heatwaves.png", "heatwaves-4k.png"):
+            (work / name).unlink(missing_ok=True)
     mur_day = day_from_stamp(mur_stamp)
-    mhw_day = day_from_stamp(mhw_stamp)
     fields = {
         "anomaly": (paint("anomaly", mur["anomaly"], mur["ice"]), mur["lon"], mur["lat"], mur_day),
         "sst": (paint("sst", mur["sst"], mur["ice"]), mur["lon"], mur["lat"], mur_day),
-        "heatwaves": (paint("heatwaves", heat["category"]), heat["lon"], heat["lat"], mhw_day),
     }
+    if heat is not None and mhw_stamp is not None:
+        mhw_day = day_from_stamp(mhw_stamp)
+        fields["heatwaves"] = (paint("heatwaves", heat["category"]), heat["lon"], heat["lat"], mhw_day)
     web = prepare(WEB_OVAL, coasts=False)
     card_oval = _oval_for_raster(CARD_WIDTH - 2 * CARD_MARGIN)
     card = prepare(card_oval, coasts=False)
@@ -1063,6 +1131,9 @@ def build(work: Path) -> None:
     card_land = _resample_flag(land, mur["lon"], mur["lat"], card)
     views = []
     for spec in LAYERS:
+        if spec["id"] not in fields:
+            views.append(previous_heatwave_view())
+            continue
         rgba, lon, lat, day = fields[spec["id"]]
         hole = NODATA_HEX if spec["id"] == "heatwaves" else None
         page_map = project(web, rgba, lon, lat, land=web_land, hole=hole)

@@ -75,6 +75,10 @@ jobs:
             --cache-control "no-cache, no-store, must-revalidate" \
             --only-show-errors
           for name in anomaly sst heatwaves; do
+            if [[ "$name" == "heatwaves" && -f "$WORK_ROOT/heatwaves-skipped" ]]; then
+              echo "Skipping marine heatwave upload; keeping the previously published images."
+              continue
+            fi
             aws s3 cp "$WORK_ROOT/${name}.png" "s3://bennollweather/climate/oceans/${name}.png" \
               --content-type "image/png" \
               --cache-control "public, max-age=86400" \
