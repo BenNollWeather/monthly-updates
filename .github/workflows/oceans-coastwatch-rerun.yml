@@ -1,0 +1,69 @@
+name: Oceans CoastWatch rerun
+on:
+  # workflow_run only fires from this file on the default branch.
+  workflow_run:
+    workflows: ["Oceans"]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  rerun:
+    # Attempt 1 only. A CoastWatch re-run becomes attempt 2, so a second
+    # failure stays red.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.path == '.github/workflows/oceans.yml'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Re-run failed jobs after a CoastWatch MUR download failure
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+
+          jobs_json="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs")"
+          process_failed="$(jq '[.jobs[].steps[]? | select(.name == "Process" and .conclusion == "failure")] | length' <<<"$jobs_json")"
+          if [[ "$process_failed" -eq 0 ]]; then
+            echo "Process did not fail; leaving Oceans run ${RUN_ID} alone."
+            exit 0
+          fi
+
+          matched=0
+          while IFS= read -r job_id; do
+            [[ -n "$job_id" ]] || continue
+            log="$(mktemp)"
+            downloaded=0
+            for attempt in 1 2 3 4 5 6; do
+              if gh api --allow-escape-sequences "repos/${GH_REPO}/actions/jobs/${job_id}/logs" >"$log"; then
+                downloaded=1
+                break
+              fi
+              echo "Logs for job ${job_id} are not ready yet (${attempt}/6)."
+              sleep 10
+            done
+            if [[ "$downloaded" -ne 1 ]]; then
+              echo "Could not download logs for job ${job_id}."
+              exit 1
+            fi
+            # MUR failures end with this line for network errors and HTTP 403
+            # blacklist responses. PacIOOS, S3, and code failures do not.
+            if grep -F -q 'Could not download https://coastwatch.pfeg.noaa.gov' "$log"; then
+              echo "Job ${job_id} failed while downloading MUR SST from CoastWatch."
+              matched=1
+            else
+              echo "Job ${job_id} failed without a CoastWatch MUR download error."
+            fi
+          done < <(jq -r '.jobs[] | select(.conclusion == "failure") | .id' <<<"$jobs_json")
+
+          if [[ "$matched" -ne 1 ]]; then
+            echo "Failure is not CoastWatch-related; not re-running."
+            exit 0
+          fi
+
+          echo "Re-running failed jobs for Oceans run ${RUN_ID}."
+          gh api --method POST "repos/${GH_REPO}/actions/runs/${RUN_ID}/rerun-failed-jobs"
