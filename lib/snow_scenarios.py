@@ -146,15 +146,20 @@ def step_pair(run: date, start: date, end: date) -> tuple[int, int] | None:
     return first, second
 
 
-def candidate_runs(today_utc: date, start: date, end: date) -> list[date]:
+def covering_runs(today_utc: date, start: date, end: date) -> list[date]:
+    """Every run day in the lookback whose steps still reach the window."""
     found = []
     day = today_utc
     oldest = today_utc - timedelta(days=LOOKBACK_DAYS)
-    while day >= oldest and len(found) < POOL:
+    while day >= oldest:
         if step_pair(day, start, end) is not None:
             found.append(day)
         day -= timedelta(days=1)
     return found
+
+
+def candidate_runs(today_utc: date, start: date, end: date) -> list[date]:
+    return covering_runs(today_utc, start, end)[:POOL]
 
 
 def shares(counts: list[int]) -> list[int]:
@@ -255,7 +260,7 @@ def _request(run: date, steps: tuple[int, int], *, reforecast: bool) -> dict:
         "level_type": ["single_level"],
         "variable": ["snow_fall_water_equivalent"],
         "forecast_type": ["control_forecast", "perturbed_forecast"],
-        "leadtime_hour": [str(steps[0]), str(steps[1])],
+        "leadtime_hour": list(dict.fromkeys(str(step) for step in steps)),
         "data_format": "grib",
     }
     if reforecast:
@@ -665,7 +670,7 @@ def build(now: datetime, work: Path) -> int:
     start, end = window_dates(now)
     today_utc = now.astimezone(timezone.utc).date()
     log(f"Window {start.isoformat()} through {end.isoformat()}")
-    candidates = candidate_runs(today_utc, start, end)
+    candidates = covering_runs(today_utc, start, end)
     if not candidates:
         raise RuntimeError("No extended-range run reaches the next month.")
     client = _client()

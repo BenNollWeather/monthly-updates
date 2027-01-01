@@ -7,9 +7,11 @@ from lib.snow_scenarios import (
     COLORS,
     PAGE_PATH,
     TITLE,
+    _request,
     add_month,
     ap_range,
     candidate_runs,
+    covering_runs,
     describe,
     render_page,
     shares,
@@ -40,7 +42,13 @@ class WindowTests(unittest.TestCase):
         self.assertIsNone(step_pair(date(2027, 1, 2), date(2027, 1, 2), date(2027, 2, 2)))
         runs = candidate_runs(date(2027, 1, 1), date(2027, 1, 2), date(2027, 2, 2))
         self.assertEqual(runs[0], date(2027, 1, 1))
+        self.assertEqual(len(runs), 5)
+        self.assertGreater(len(covering_runs(date(2027, 1, 1), date(2027, 1, 2), date(2027, 2, 2))), 5)
         self.assertNotIn(date(2026, 12, 1), runs)
+        probe = _request(date(2026, 12, 31), (24, 24), reforecast=False)
+        self.assertEqual(probe["leadtime_hour"], ["24"])
+        full = _request(date(2026, 12, 31), (24, 768), reforecast=False)
+        self.assertEqual(full["leadtime_hour"], ["24", "768"])
 
     def test_wording_uses_the_rolling_dates(self):
         self.assertEqual(ap_range(date(2027, 1, 2), date(2027, 2, 2)), "Jan. 2 through Feb. 2, 2027")
