@@ -427,17 +427,24 @@
           data[offset + 3] = 255;
           continue;
         }
-        const c00 = (v00 || nearest) * 3;
-        const c10 = (v10 || nearest) * 3;
-        const c01 = (v01 || nearest) * 3;
-        const c11 = (v11 || nearest) * 3;
+        const i00 = v00 || nearest;
+        const i10 = v10 || nearest;
+        const i01 = v01 || nearest;
+        const i11 = v11 || nearest;
         const w00 = (1 - tx) * (1 - ty);
         const w10 = tx * (1 - ty);
         const w01 = (1 - tx) * ty;
         const w11 = tx * ty;
-        data[offset] = lut[c00] * w00 + lut[c10] * w10 + lut[c01] * w01 + lut[c11] * w11;
-        data[offset + 1] = lut[c00 + 1] * w00 + lut[c10 + 1] * w10 + lut[c01 + 1] * w01 + lut[c11 + 1] * w11;
-        data[offset + 2] = lut[c00 + 2] * w00 + lut[c10 + 2] * w10 + lut[c01 + 2] * w01 + lut[c11 + 2] * w11;
+        // Quantize the interpolated class. contourf paints one band color per
+        // pixel; blending the neighboring RGB values muddies the ramp.
+        const maxClass = (lut.length / 3) - 1;
+        let band = Math.round(i00 * w00 + i10 * w10 + i01 * w01 + i11 * w11);
+        if (band < 1) band = 1;
+        if (band > maxClass) band = maxClass;
+        const color = band * 3;
+        data[offset] = lut[color];
+        data[offset + 1] = lut[color + 1];
+        data[offset + 2] = lut[color + 2];
         data[offset + 3] = 255;
       }
     }
@@ -463,8 +470,7 @@
     plate.height = height;
     plate.getContext("2d").putImageData(image, 0, 0);
     ctx.save();
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(plate, box.x, box.y, box.w, box.h);
     ctx.restore();
   }
@@ -900,32 +906,77 @@
     const count = Math.max(frames.length, 1);
     const ndepth = INDEX.depth.length;
     const nlon = INDEX.longitude.length;
+    const height = plot.height;
     const lut = colorLut(LAYOUT.anomalyColors, LAYOUT.missingStripe);
+    const maxClass = (lut.length / 3) - 1;
+    const denom = Math.max(nlon - 1, 1);
+    const columns = new Uint8ClampedArray(ndepth * height * 4);
     const plate = document.createElement("canvas");
-    plate.width = ndepth;
-    plate.height = nlon;
     const pen = plate.getContext("2d");
-    const image = pen.createImageData(ndepth, nlon);
-    const data = image.data;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
     frames.forEach(function (grid, index) {
-      for (let lon = 0; lon < nlon; lon++) {
-        for (let depth = 0; depth < ndepth; depth++) {
+      for (let depth = 0; depth < ndepth; depth++) {
+        const pos = [];
+        const val = [];
+        for (let lon = 0; lon < nlon; lon++) {
           const value = grid ? grid[depth * nlon + lon] : 0;
-          const color = value * 3;
-          const offset = (lon * ndepth + depth) * 4;
-          data[offset] = lut[color];
-          data[offset + 1] = lut[color + 1];
-          data[offset + 2] = lut[color + 2];
-          data[offset + 3] = 255;
+          if (!value) continue;
+          pos.push(lon / denom);
+          val.push(value);
+        }
+        const samples = val.length;
+        let cursor = 0;
+        for (let row = 0; row < height; row++) {
+          const target = height <= 1 ? 0 : row / (height - 1);
+          let sample = 0;
+          if (samples === 1 || (samples > 1 && target <= pos[0])) sample = val[0];
+          else if (samples > 1 && target >= pos[samples - 1]) sample = val[samples - 1];
+          else if (samples > 1) {
+            while (cursor < samples - 2 && pos[cursor + 1] <= target) cursor++;
+            const span = pos[cursor + 1] - pos[cursor];
+            const t = span ? (target - pos[cursor]) / span : 0;
+            sample = val[cursor] * (1 - t) + val[cursor + 1] * t;
+          }
+          let band = sample ? Math.round(sample) : 0;
+          if (band < 0) band = 0;
+          if (band > maxClass) band = maxClass;
+          const color = band * 3;
+          const offset = (row * ndepth + depth) * 4;
+          columns[offset] = lut[color];
+          columns[offset + 1] = lut[color + 1];
+          columns[offset + 2] = lut[color + 2];
+          columns[offset + 3] = 255;
         }
       }
-      pen.putImageData(image, 0, 0);
       const x0 = Math.round(index * plot.width / count);
       const x1 = Math.round((index + 1) * plot.width / count);
-      ctx.drawImage(plate, x0, 0, Math.max(1, x1 - x0), plot.height);
+      const colW = Math.max(1, x1 - x0);
+      plate.width = colW;
+      plate.height = height;
+      const wide = pen.createImageData(colW, height);
+      const out = wide.data;
+      for (let row = 0; row < height; row++) {
+        for (let x = 0; x < colW; x++) {
+          let src = (x + 0.5) * (ndepth / colW) - 0.5;
+          if (src < 0) src = 0;
+          if (src > ndepth - 1) src = ndepth - 1;
+          const i0 = src | 0;
+          const i1 = i0 + 1 < ndepth ? i0 + 1 : i0;
+          const t = src - i0;
+          const o0 = (row * ndepth + i0) * 4;
+          const o1 = (row * ndepth + i1) * 4;
+          const dest = (row * colW + x) * 4;
+          out[dest] = columns[o0] * (1 - t) + columns[o1] * t;
+          out[dest + 1] = columns[o0 + 1] * (1 - t) + columns[o1 + 1] * t;
+          out[dest + 2] = columns[o0 + 2] * (1 - t) + columns[o1 + 2] * t;
+          out[dest + 3] = 255;
+        }
+      }
+      pen.putImageData(wide, 0, 0);
+      ctx.drawImage(plate, x0, 0);
     });
+    ctx.restore();
   }
 
   async function drawStripes(iso, signal) {
@@ -1071,6 +1122,12 @@
     return apDate(document.getElementById("date-main").value);
   }
 
+  function frameCaption(active, iso, topYear, bottomYear) {
+    if (active === "compare") return apDate(isoFrom(topYear, codeOf(iso))) + " and " + apDate(isoFrom(bottomYear, codeOf(iso)));
+    if (active === "stripes") return apDate(iso, false);
+    return apDate(iso);
+  }
+
   function fileSlug() {
     if (view === "compare") return "subsurface-comparison-" + document.getElementById("date-top").value + "-" + document.getElementById("date-bottom").value;
     if (view === "actual") return "subsurface-temperature-" + document.getElementById("date-main").value;
@@ -1112,6 +1169,64 @@
     }
   }
 
+  async function composeCard(graphic, dateText, layoutDate) {
+    if (!logo.complete) {
+      await new Promise(function (resolve) {
+        logo.addEventListener("load", resolve, { once: true });
+        logo.addEventListener("error", resolve, { once: true });
+      });
+    }
+    const pad = 80;
+    const card = document.createElement("canvas");
+    const cardCtx = card.getContext("2d");
+    const source = "Copernicus Marine Service ARMOR3D. Latitude-weighted mean from 5°S to 5°N, 120°E to 80°W, surface to 305 m. Anomalies use the 1993–2025 average for that day.";
+    const logoW = logo.complete && logo.naturalWidth ? Math.round(78 * logo.naturalWidth / logo.naturalHeight) : 180;
+    card.width = graphic.width + pad * 2;
+    const titleSize = 76;
+    const dateSize = 62;
+    const titleFont = "700 " + titleSize + "px Libre Franklin, sans-serif";
+    const dateFont = "700 " + dateSize + "px Libre Franklin, sans-serif";
+    const measured = layoutDate || dateText;
+    cardCtx.font = dateFont;
+    const dateW = Math.ceil(cardCtx.measureText(measured).width);
+    const titleMax = Math.max(280, card.width - pad * 2 - dateW - 48);
+    const titleLines = wrap(cardTitle(), titleFont, titleMax, cardCtx);
+    const titleLineH = Math.round(titleSize * 1.2);
+    const dateLineH = Math.round(dateSize * 1.2);
+    const headerH = Math.max(titleLines.length * titleLineH, dateLineH);
+    const sourceFont = "400 28px Libre Franklin, sans-serif";
+    const lines = wrap(source, sourceFont, card.width - pad * 2 - logoW - 36, cardCtx);
+    const plotTop = pad + headerH + 36;
+    const plotW = card.width - pad * 2;
+    const plotH = Math.round(graphic.height * plotW / graphic.width);
+    card.height = plotTop + plotH + 48 + Math.max(lines.length * 40, 78) + pad;
+    cardCtx.fillStyle = "#ffffff";
+    cardCtx.fillRect(0, 0, card.width, card.height);
+    cardCtx.fillStyle = "#171717";
+    cardCtx.textBaseline = "top";
+    cardCtx.textAlign = "left";
+    cardCtx.font = titleFont;
+    titleLines.forEach(function (line, index) {
+      cardCtx.fillText(line, pad, pad + index * titleLineH);
+    });
+    cardCtx.textAlign = "right";
+    cardCtx.font = dateFont;
+    const dateY = pad + Math.max(0, (headerH - dateLineH) / 2);
+    cardCtx.fillText(dateText, card.width - pad, dateY);
+    cardCtx.drawImage(graphic, pad, plotTop, plotW, plotH);
+    cardCtx.fillStyle = "#5c656e";
+    cardCtx.textAlign = "left";
+    cardCtx.font = sourceFont;
+    lines.forEach(function (line, index) { cardCtx.fillText(line, pad, plotTop + plotH + 48 + index * 40); });
+    if (logo.complete && logo.naturalWidth) {
+      cardCtx.save();
+      cardCtx.globalAlpha = 0.72;
+      cardCtx.drawImage(logo, card.width - pad - logoW, plotTop + plotH + 48, logoW, 78);
+      cardCtx.restore();
+    }
+    return card;
+  }
+
   async function downloadCard() {
     try {
       await document.fonts.load("700 76px Libre Franklin");
@@ -1122,53 +1237,7 @@
         else if (view === "actual") await drawActual(document.getElementById("date-main").value);
         else await drawStripes(selectedIso());
       });
-      const pad = 80;
-      const card = document.createElement("canvas");
-      const cardCtx = card.getContext("2d");
-      const source = "Copernicus Marine Service ARMOR3D. Latitude-weighted mean from 5°S to 5°N, 120°E to 80°W, surface to 305 m. Anomalies use the 1993–2025 average for that day.";
-      const logoW = logo.complete && logo.naturalWidth ? Math.round(78 * logo.naturalWidth / logo.naturalHeight) : 180;
-      card.width = graphic.width + pad * 2;
-      const titleSize = 76;
-      const dateSize = 62;
-      const titleFont = "700 " + titleSize + "px Libre Franklin, sans-serif";
-      const dateFont = "700 " + dateSize + "px Libre Franklin, sans-serif";
-      cardCtx.font = dateFont;
-      const dateW = Math.ceil(cardCtx.measureText(cardDate()).width);
-      const titleMax = Math.max(280, card.width - pad * 2 - dateW - 48);
-      const titleLines = wrap(cardTitle(), titleFont, titleMax, cardCtx);
-      const titleLineH = Math.round(titleSize * 1.2);
-      const dateLineH = Math.round(dateSize * 1.2);
-      const headerH = Math.max(titleLines.length * titleLineH, dateLineH);
-      const sourceFont = "400 28px Libre Franklin, sans-serif";
-      const lines = wrap(source, sourceFont, card.width - pad * 2 - logoW - 36, cardCtx);
-      const plotTop = pad + headerH + 36;
-      const plotW = card.width - pad * 2;
-      const plotH = Math.round(graphic.height * plotW / graphic.width);
-      card.height = plotTop + plotH + 48 + Math.max(lines.length * 40, 78) + pad;
-      cardCtx.fillStyle = "#ffffff";
-      cardCtx.fillRect(0, 0, card.width, card.height);
-      cardCtx.fillStyle = "#171717";
-      cardCtx.textBaseline = "top";
-      cardCtx.textAlign = "left";
-      cardCtx.font = titleFont;
-      titleLines.forEach(function (line, index) {
-        cardCtx.fillText(line, pad, pad + index * titleLineH);
-      });
-      cardCtx.textAlign = "right";
-      cardCtx.font = dateFont;
-      const dateY = pad + Math.max(0, (headerH - dateLineH) / 2);
-      cardCtx.fillText(cardDate(), card.width - pad, dateY);
-      cardCtx.drawImage(graphic, pad, plotTop, plotW, plotH);
-      cardCtx.fillStyle = "#5c656e";
-      cardCtx.textAlign = "left";
-      cardCtx.font = sourceFont;
-      lines.forEach(function (line, index) { cardCtx.fillText(line, pad, plotTop + plotH + 48 + index * 40); });
-      if (logo.complete && logo.naturalWidth) {
-        cardCtx.save();
-        cardCtx.globalAlpha = 0.72;
-        cardCtx.drawImage(logo, card.width - pad - logoW, plotTop + plotH + 48, logoW, 78);
-        cardCtx.restore();
-      }
+      const card = await composeCard(graphic, cardDate());
       const blob = await new Promise(function (resolve) { card.toBlob(resolve, "image/png"); });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
@@ -1360,32 +1429,55 @@
         },
         error: function (error) { status.textContent = error.message || "The encoder failed."; }
       });
-      const targetW = 1080;
-      const targetH = Math.round(plot.height * (targetW / plot.width) / 2) * 2;
-      encoder.configure({
-        codec: "avc1.42001f",
-        width: targetW,
-        height: Math.max(2, targetH),
-        bitrate: 2_500_000,
-        avc: { format: "avc" },
-        latencyMode: "quality"
+      await document.fonts.load("700 76px Libre Franklin");
+      await document.fonts.load("700 62px Libre Franklin");
+      const measure = document.createElement("canvas").getContext("2d");
+      measure.font = "700 62px Libre Franklin, sans-serif";
+      let widest = "";
+      let widestWidth = 0;
+      span.days.forEach(function (iso) {
+        const text = frameCaption(active, iso, topYear, bottomYear);
+        const width = measure.measureText(text).width;
+        if (width > widestWidth) {
+          widest = text;
+          widestWidth = width;
+        }
       });
       const frameCanvas = document.createElement("canvas");
-      frameCanvas.width = targetW;
-      frameCanvas.height = Math.max(2, targetH);
-      const frameCtx = frameCanvas.getContext("2d");
+      let frameCtx = null;
       const durations = [];
       let timestamp = 0;
       const motion = seconds * 1000;
       const base = Math.max(1, Math.floor(motion / span.days.length));
       for (let index = 0; index < span.days.length; index++) {
         const iso = span.days[index];
+        const caption = frameCaption(active, iso, topYear, bottomYear);
         status.textContent = "Frame " + (index + 1) + " of " + span.days.length + "." + note;
-        if (active === "single") await drawSingle(iso);
-        else if (active === "actual") await drawActual(iso);
-        else if (active === "stripes") await drawStripes(iso);
-        else await drawCompare(isoFrom(topYear, codeOf(iso)), isoFrom(bottomYear, codeOf(iso)));
-        frameCtx.drawImage(plot, 0, 0, frameCanvas.width, frameCanvas.height);
+        const graphic = await withCardCanvas(async function () {
+          if (active === "single") await drawSingle(iso);
+          else if (active === "actual") await drawActual(iso);
+          else if (active === "stripes") await drawStripes(iso);
+          else await drawCompare(isoFrom(topYear, codeOf(iso)), isoFrom(bottomYear, codeOf(iso)));
+        });
+        const card = await composeCard(graphic, caption, widest);
+        if (!frameCtx) {
+          const targetW = 1080;
+          const targetH = Math.round(card.height * (targetW / card.width) / 2) * 2;
+          encoder.configure({
+            codec: "avc1.42001f",
+            width: targetW,
+            height: Math.max(2, targetH),
+            bitrate: 2_500_000,
+            avc: { format: "avc" },
+            latencyMode: "quality"
+          });
+          frameCanvas.width = targetW;
+          frameCanvas.height = Math.max(2, targetH);
+          frameCtx = frameCanvas.getContext("2d");
+          frameCtx.imageSmoothingEnabled = true;
+          frameCtx.imageSmoothingQuality = "high";
+        }
+        frameCtx.drawImage(card, 0, 0, frameCanvas.width, frameCanvas.height);
         let duration = base;
         if (index === span.days.length - 1) duration += (motion - base * span.days.length) + 1000;
         durations.push(duration);

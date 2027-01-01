@@ -216,6 +216,12 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("One stripe per year", html)
         self.assertIn("margin-bottom: 24px", html)
         self.assertIn('imageSmoothingQuality = "high"', html)
+        self.assertIn("imageSmoothingEnabled = false", html)
+        self.assertNotIn("lut[c00] * w00", html)
+        self.assertIn("function composeCard(graphic, dateText, layoutDate)", html)
+        self.assertIn("composeCard(graphic, cardDate())", html)
+        self.assertIn("composeCard(graphic, caption, widest)", html)
+        self.assertIn("fillText(dateText, card.width - pad, dateY)", html)
         self.assertIn("createLinearGradient", html)
         self.assertIn('strokeStyle = "#ffffff"', html)
         self.assertIn("measureText(label)", html)
@@ -226,7 +232,6 @@ class PageTests(unittest.TestCase):
         self.assertIn('error.name === "AbortError"', html)
         self.assertIn("beforeunload", html)
         self.assertIn("function paintStripes(frames)", html)
-        self.assertIn("fillText(cardDate(), card.width - pad, dateY)", html)
         self.assertIn("cardMode", html)
 
 
