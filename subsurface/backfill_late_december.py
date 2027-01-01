@@ -32,13 +32,45 @@ from lib.subsurface import (  # noqa: E402
     ZARR_URI,
     _encoding,
     clear_empty_aws_env,
+    SECTION_LON,
     download_day,
     fill_along_longitude,
     log,
     merge_archive_dates,
-    on_archive_grid,
     quantize,
 )
+
+
+def _interp_axis(values: np.ndarray, source: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """Linear interpolation along the last axis. Outside points stay missing."""
+    order = np.argsort(source)
+    source = source[order]
+    values = values[..., order]
+    unique, unique_index = np.unique(source, return_index=True)
+    source = unique
+    values = values[..., unique_index]
+    flat = values.reshape(-1, values.shape[-1])
+    out = np.empty((flat.shape[0], target.size), dtype=float)
+    for row, line in enumerate(flat):
+        out[row] = np.interp(target, source, line, left=np.nan, right=np.nan)
+    return out.reshape(values.shape[:-1] + (target.size,))
+
+
+def reduce_to_archive(field, depth: np.ndarray, longitude: np.ndarray) -> np.ndarray:
+    """Same reduction as on_archive_grid, without SciPy."""
+    weights = np.cos(np.deg2rad(np.asarray(field.latitude.values, dtype=float)))
+    values = np.asarray(field.values, dtype=float)
+    valid = np.isfinite(values)
+    weighted = np.broadcast_to(weights.reshape(1, -1, 1), values.shape)
+    numerator = np.sum(np.where(valid, values * weighted, 0.0), axis=1)
+    denominator = np.sum(np.where(valid, weighted, 0.0), axis=1)
+    mean = np.divide(numerator, denominator, out=np.full(numerator.shape, np.nan), where=denominator > 0)
+    source_lon = np.mod(np.asarray(field.longitude.values, dtype=float), 360.0)
+    keep = (source_lon >= SECTION_LON[0] - 1.0) & (source_lon <= SECTION_LON[1] + 1.0)
+    on_longitude = _interp_axis(mean[..., keep], source_lon[keep], longitude)
+    source_depth = np.asarray(field.depth.values, dtype=float)
+    on_depth = _interp_axis(np.moveaxis(on_longitude, 0, -1), source_depth, depth)
+    return fill_along_longitude(np.moveaxis(on_depth, -1, 0))
 
 CACHE = Path(os.environ.get("BACKFILL_CACHE", "/tmp/subsurface-backfill"))
 LOCAL = Path(os.environ.get("BACKFILL_ZARR", "/tmp/subsurface-zarr"))
@@ -102,7 +134,7 @@ def download() -> None:
         field = downloaded["to"]
         if "time" in field.dims:
             field = field.isel(time=0, drop=True)
-        values = on_archive_grid(field, depth, longitude).astype(np.float32)
+        values = reduce_to_archive(field, depth, longitude).astype(np.float32)
         np.savez_compressed(CACHE / f"{when.isoformat()}.npz", temperature=values)
         log(f"Saved {when.isoformat()} ({index}/{len(pending)})")
         del downloaded
