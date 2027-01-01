@@ -316,6 +316,7 @@ def page_layout() -> dict:
         "signed": True,
         "ink": "#000000",
         "stroke": "#ffffff",
+        "outline": "#000000",
         "contained": True,
     }
     return {

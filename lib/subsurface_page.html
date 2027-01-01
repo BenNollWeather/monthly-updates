@@ -617,6 +617,20 @@
     ctx.lineTo(box.x + box.w, barY + barH / 2);
     ctx.lineTo(box.x + box.w - cap, barY + barH);
     ctx.fill();
+    if (spec.outline) {
+      ctx.beginPath();
+      ctx.moveTo(box.x, barY + barH / 2);
+      ctx.lineTo(innerLeft, barY);
+      ctx.lineTo(box.x + box.w - cap, barY);
+      ctx.lineTo(box.x + box.w, barY + barH / 2);
+      ctx.lineTo(box.x + box.w - cap, barY + barH);
+      ctx.lineTo(innerLeft, barY + barH);
+      ctx.closePath();
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = spec.outline;
+      ctx.stroke();
+    }
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
     ctx.font = "700 " + size + "px Libre Franklin, sans-serif";
