@@ -529,7 +529,7 @@ class PageTests(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("| Snowfall percentage of average | 18:41 every day |", readme)
         self.assertIn("| Predicted snowfall | 02:41, 10:41, 14:41, and 22:41 every day |", readme)
-        self.assertIn("| Monthly snowfall scenarios | 15:41 every day |", readme)
+        self.assertIn("| Monthly snowfall scenarios | 02:41, 10:41, 14:41, 18:41, and 22:41 every day |", readme)
         self.assertIn("EventBridge starts the daily snow, rainfall, temperature, and ocean jobs.", readme)
         requirements = (ROOT / "requirements/maps.txt").read_text(encoding="utf-8")
         self.assertIn("ecmwf-opendata", requirements)

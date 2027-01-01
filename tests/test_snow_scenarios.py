@@ -122,7 +122,7 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("s3://bennollweather/climate_imagery/snow", workflow)
         self.assertIn("ecmwf-datastores-client", requirements)
         self.assertIn("scikit-learn", requirements)
-        self.assertIn("| Monthly snowfall scenarios | 15:41 every day |", readme)
+        self.assertIn("| Monthly snowfall scenarios | 02:41, 10:41, 14:41, 18:41, and 22:41 every day |", readme)
 
 
 if __name__ == "__main__":

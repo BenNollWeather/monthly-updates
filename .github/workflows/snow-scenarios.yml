@@ -1,6 +1,7 @@
 name: Monthly snowfall scenarios
 on:
-  # EventBridge rule monthly-updates-snow-scenarios fires this at 15:41 UTC.
+  # EventBridge rule monthly-updates-snow-scenarios fires this at
+  # 02:41, 10:41, 14:41, 18:41, and 22:41 UTC.
   # The page covers the next month, starting tomorrow in US Eastern time.
   # A run that is already published for that window does not upload again.
   workflow_dispatch:
@@ -31,7 +32,7 @@ jobs:
       AWS_PROFILE: ""
       STATUS_S3_PREFIX: ${{ vars.STATUS_S3_PREFIX || 's3://bennollweather/climate_imagery/status' }}
       PRODUCT_ID: snow-scenarios
-      PRODUCT_SCHEDULE: "15:41 UTC"
+      PRODUCT_SCHEDULE: "02:41, 10:41, 14:41, 18:41, and 22:41 UTC"
       PRODUCT_OUTPUTS_JSON: '["s3://bennollweather/snow-forecast-monthly","s3://bennollweather/snow-forecast-monthly/card.png"]'
       ECDS_URL: https://ecds.ecmwf.int/api
       MPLCONFIGDIR: /tmp/matplotlib
