@@ -14,5 +14,7 @@ metpy
 dateparser
 shapely
 ecmwf-opendata
+ecmwf-datastores
+scikit-learn
 cfgrib
 ecmwflibs

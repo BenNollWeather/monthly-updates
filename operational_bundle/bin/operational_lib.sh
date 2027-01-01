@@ -374,7 +374,8 @@ short_tabs = {
 current_tab = short_tabs.get(prefix, "")
 def site_nav(current):
     def link(href, label):
-        attr = ' aria-current="page"' if href == current else ""
+        on = href == current or (current == "/weather/snow-forecast" and href == "/weather/snow-forecast#ecmwf")
+        attr = ' aria-current="page"' if on else ""
         return f'<a href="{href}"{attr}>{label}</a>'
     script = """
     <script>
@@ -421,7 +422,24 @@ def site_nav(current):
         "<summary>Snow</summary>",
         '<div class="panel">',
         link("/weather/snow-anomaly", "Anomaly"),
-        link("/weather/snow-forecast", "Forecast"),
+        '<details class="menu">',
+        "<summary>Forecast</summary>",
+        '<div class="panel">',
+        '<details class="menu">',
+        "<summary>Weekly</summary>",
+        '<div class="panel">',
+        link("/weather/snow-forecast#ecmwf", "ECMWF"),
+        link("/weather/snow-forecast#aifs", "ECMWF-AIFS"),
+        "</div>",
+        "</details>",
+        '<details class="menu">',
+        "<summary>Monthly</summary>",
+        '<div class="panel">',
+        link("/weather/snow-forecast-monthly", "Scenarios"),
+        "</div>",
+        "</details>",
+        "</div>",
+        "</details>",
         "</div>",
         "</details>",
         link("/weather/rain", "Precipitation"),

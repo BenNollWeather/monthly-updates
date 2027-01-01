@@ -318,7 +318,10 @@ class PageTests(unittest.TestCase):
         nav = html.split('<nav aria-label="Sections">', 1)[1].split("</nav>", 1)[0]
         weather = nav.split("<summary>Weather</summary>", 1)[1].split("<summary>Graphics</summary>", 1)[0]
         snow = weather.split("<summary>Snow</summary>", 1)[1].split("</details>", 1)[0]
-        self.assertIn('href="/weather/snow-forecast">Forecast</a>', snow)
+        self.assertIn("<summary>Forecast</summary>", snow)
+        self.assertIn("<summary>Weekly</summary>", weather)
+        self.assertIn("<summary>Monthly</summary>", weather)
+        self.assertIn('href="/weather/snow-forecast-monthly">Scenarios</a>', weather)
         self.assertNotIn("/weather/rain", snow)
         self.assertNotIn("Temperature", snow)
         self.assertIn('href="/weather/rain" aria-current="page">Precipitation</a>', weather)
@@ -482,7 +485,9 @@ class PageTests(unittest.TestCase):
             "operational_bundle/bin/update_s3_portal_standalone.sh",
         ):
             text = (ROOT / rel).read_text(encoding="utf-8")
-            self.assertLess(text.index('link("/weather/snow-forecast", "Forecast")'), text.index('link("/weather/rain", "Precipitation")'))
+            self.assertLess(text.index('link("/weather/snow-forecast#ecmwf", "ECMWF")'), text.index('link("/weather/rain", "Precipitation")'))
+            self.assertIn("<summary>Weekly</summary>", text)
+            self.assertIn("<summary>Monthly</summary>", text)
             self.assertLess(text.index('link("/weather/rain", "Precipitation")'), text.index('link("/weather/temperature-maximum", "Maximum")'))
             self.assertIn("<summary>Temperatures</summary>", text)
             self.assertNotIn("<summary>Temperature</summary>", text)
