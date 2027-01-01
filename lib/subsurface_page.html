@@ -260,19 +260,60 @@
     return low;
   }
 
-  async function fetchBytes(href, start, length) {
-    const response = await fetch(href, { headers: { Range: "bytes=" + start + "-" + (start + length - 1) } });
-    if (!response.ok && response.status !== 206) throw new Error("Could not read the archive (" + response.status + ").");
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (response.status === 200 && bytes.length !== length) return bytes.slice(start, start + length);
-    return bytes;
+  let loads = null;
+  let leaving = false;
+
+  function beginLoads() {
+    if (loads) loads.abort();
+    loads = new AbortController();
+    return loads;
   }
 
-  async function loadPlane(iso, variable) {
+  function stopLoads() {
+    if (loads) loads.abort();
+  }
+
+  function quietLoadError(error, signal) {
+    if (leaving || document.visibilityState === "hidden" || (signal && signal.aborted)) return true;
+    return !!(error && error.name === "AbortError");
+  }
+
+  window.addEventListener("beforeunload", function () {
+    leaving = true;
+    stopLoads();
+  });
+  window.addEventListener("pagehide", function () {
+    leaving = true;
+    stopLoads();
+  });
+
+  async function fetchBytes(href, start, length, signal) {
+    let failed = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await fetch(href, {
+          cache: "no-store",
+          signal: signal,
+          headers: { Range: "bytes=" + start + "-" + (start + length - 1) }
+        });
+        if (!response.ok && response.status !== 206) throw new Error("Could not read the archive (" + response.status + ").");
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (response.status === 200 && bytes.length !== length) return bytes.slice(start, start + length);
+        return bytes;
+      } catch (error) {
+        if (error && error.name === "AbortError") throw error;
+        failed = error;
+      }
+    }
+    throw failed;
+  }
+
+  async function loadPlane(iso, variable, signal) {
     const year = Number(iso.slice(0, 4));
     const code = codeOf(iso);
     const key = year + ":" + code + ":" + variable;
     if (dayCache.has(key)) return dayCache.get(key);
+    if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
     const meta = yearMeta(year);
     const position = meta ? meta.days.indexOf(code) : -1;
     if (!meta || position < 0) {
@@ -286,14 +327,15 @@
     const plane = ndepth * nlon;
     let start = header + position * plane;
     if (variable === "temperature") start += ntime * plane;
-    const bytes = await fetchBytes(meta.href, start, plane);
+    const bytes = await fetchBytes(meta.href, start, plane, signal);
     dayCache.set(key, bytes);
     return bytes;
   }
 
-  async function loadHot(iso) {
+  async function loadHot(iso, signal) {
     const key = iso + ":hot";
     if (dayCache.has(key)) return dayCache.get(key);
+    if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
     const year = Number(iso.slice(0, 4));
     const meta = yearMeta(year);
     const position = meta ? meta.days.indexOf(codeOf(iso)) : -1;
@@ -301,7 +343,7 @@
     const ntime = meta.days.length;
     const plane = INDEX.depth.length * INDEX.longitude.length;
     const start = 16 + 2 * ntime + 2 * ntime * plane + position * 12;
-    const bytes = await fetchBytes(meta.href, start, 12);
+    const bytes = await fetchBytes(meta.href, start, 12, signal);
     const data = new DataView(bytes.buffer, bytes.byteOffset, 12);
     const hot = {
       ad: data.getUint16(0, true),
@@ -671,11 +713,11 @@
     ctx.fillRect(0, 0, width, height);
   }
 
-  async function drawSingle(iso) {
+  async function drawSingle(iso, signal) {
     const spec = LAYOUT.single;
     resize(spec.canvas[0], spec.canvas[1]);
     await drawFace(spec.face, plot.width, plot.height);
-    const grid = await loadPlane(iso, "anomaly");
+    const grid = await loadPlane(iso, "anomaly", signal);
     paintSection(grid, figureBox(spec.section, plot.width, plot.height), spec.lon[0], spec.lon[1], LAYOUT.missingSection);
     if (!cardMode) {
       const ground = groundColor();
@@ -688,12 +730,12 @@
     }
   }
 
-  async function drawCompare(topIso, bottomIso) {
+  async function drawCompare(topIso, bottomIso, signal) {
     const spec = LAYOUT.compare;
     resize(spec.canvas[0], spec.canvas[1]);
     await drawFace(spec.face, plot.width, plot.height);
-    const topGrid = await loadPlane(topIso, "anomaly");
-    const bottomGrid = await loadPlane(bottomIso, "anomaly");
+    const topGrid = await loadPlane(topIso, "anomaly", signal);
+    const bottomGrid = await loadPlane(bottomIso, "anomaly", signal);
     const topBox = figureBox(spec.top, plot.width, plot.height);
     const bottomBox = figureBox(spec.bottom, plot.width, plot.height);
     paintSection(topGrid, topBox, spec.lon[0], spec.lon[1], LAYOUT.missingSection);
@@ -760,12 +802,12 @@
     return [box.x + x * box.w, box.y + y * box.h];
   }
 
-  async function drawActual(iso) {
+  async function drawActual(iso, signal) {
     const spec = LAYOUT.actual;
     resize(spec.canvas[0], spec.canvas[1]);
-    const anomaly = await loadPlane(iso, "anomaly");
-    const temperature = await loadPlane(iso, "temperature");
-    const hot = await loadHot(iso);
+    const anomaly = await loadPlane(iso, "anomaly", signal);
+    const temperature = await loadPlane(iso, "temperature", signal);
+    const hot = await loadHot(iso, signal);
     const top = figureBox(spec.top, plot.width, plot.height);
     const bottom = figureBox(spec.bottom, plot.width, plot.height);
     top.kind = "anomaly";
@@ -836,39 +878,68 @@
     }
   }
 
-  async function stripeGrid(iso) {
-    const frames = [];
-    for (let index = 0; index < INDEX.years.length; index++) {
-      const year = INDEX.years[index].year;
-      const day = isoFrom(year, codeOf(iso));
-      frames.push(await loadPlane(day, "anomaly"));
+  async function stripeGrid(iso, signal) {
+    const frames = new Array(INDEX.years.length);
+    let next = 0;
+    async function worker() {
+      while (next < INDEX.years.length) {
+        const index = next++;
+        if (signal && signal.aborted) return;
+        const year = INDEX.years[index].year;
+        frames[index] = await loadPlane(isoFrom(year, codeOf(iso)), "anomaly", signal);
+      }
     }
+    const jobs = [];
+    const workers = Math.min(6, INDEX.years.length);
+    for (let index = 0; index < workers; index++) jobs.push(worker());
+    await Promise.all(jobs);
     return frames;
   }
 
-  async function drawStripes(iso) {
+  function paintStripes(frames) {
+    const count = Math.max(frames.length, 1);
+    const ndepth = INDEX.depth.length;
+    const nlon = INDEX.longitude.length;
+    const lut = colorLut(LAYOUT.anomalyColors, LAYOUT.missingStripe);
+    const plate = document.createElement("canvas");
+    plate.width = ndepth;
+    plate.height = nlon;
+    const pen = plate.getContext("2d");
+    const image = pen.createImageData(ndepth, nlon);
+    const data = image.data;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    frames.forEach(function (grid, index) {
+      for (let lon = 0; lon < nlon; lon++) {
+        for (let depth = 0; depth < ndepth; depth++) {
+          const value = grid ? grid[depth * nlon + lon] : 0;
+          const color = value * 3;
+          const offset = (lon * ndepth + depth) * 4;
+          data[offset] = lut[color];
+          data[offset + 1] = lut[color + 1];
+          data[offset + 2] = lut[color + 2];
+          data[offset + 3] = 255;
+        }
+      }
+      pen.putImageData(image, 0, 0);
+      const x0 = Math.round(index * plot.width / count);
+      const x1 = Math.round((index + 1) * plot.width / count);
+      ctx.drawImage(plate, x0, 0, Math.max(1, x1 - x0), plot.height);
+    });
+  }
+
+  async function drawStripes(iso, signal) {
     const spec = LAYOUT.stripes;
     resize(spec.canvas[0], spec.canvas[1]);
-    const frames = await stripeGrid(iso);
+    const frames = await stripeGrid(iso, signal);
+    if (signal && signal.aborted) return;
+    paintStripes(frames);
     const count = Math.max(frames.length, 1);
-    const depth = INDEX.depth;
-    const longitude = INDEX.longitude;
-    const lut = colorLut(LAYOUT.anomalyColors, LAYOUT.missingStripe);
-    const yFrac = new Float32Array(plot.height);
-    const lonSpan = longitude[longitude.length - 1] - longitude[0];
-    const depthSpan = depth[depth.length - 1] - depth[0];
-    for (let y = 0; y < plot.height; y++) yFrac[y] = axisFraction(longitude, longitude[0] + ((y + 0.5) / plot.height) * lonSpan);
     const labels = [];
     frames.forEach(function (grid, index) {
       const x0 = Math.round(index * plot.width / count);
       const x1 = Math.round((index + 1) * plot.width / count);
-      const width = Math.max(1, x1 - x0);
-      const xFrac = new Float32Array(width);
-      for (let x = 0; x < width; x++) xFrac[x] = axisFraction(depth, depth[0] + ((x + 0.5) / width) * depthSpan);
-      const image = ctx.createImageData(width, plot.height);
-      writeSmooth(image.data, width, plot.height, grid, xFrac, yFrac, lut, true);
-      ctx.putImageData(image, x0, 0);
-      labels.push({ text: "'" + String(INDEX.years[index].year % 100).padStart(2, "0"), x: (x0 + x1) / 2, width: width });
+      labels.push({ text: "'" + String(INDEX.years[index].year % 100).padStart(2, "0"), x: (x0 + x1) / 2, width: Math.max(1, x1 - x0) });
     });
     labels.forEach(function (item) {
       const size = Math.max(12, Math.min(42, item.width * 0.42));
@@ -900,17 +971,19 @@
 
   async function drawCurrentNow() {
     const token = ++drawToken;
+    const controller = beginLoads();
+    const signal = controller.signal;
     hint.textContent = "Drawing…";
     try {
-      if (view === "single") await drawSingle(document.getElementById("date-main").value);
-      else if (view === "compare") await drawCompare(document.getElementById("date-top").value, document.getElementById("date-bottom").value);
-      else if (view === "actual") await drawActual(document.getElementById("date-main").value);
-      else await drawStripes(selectedIso());
-      if (token !== drawToken) return;
+      if (view === "single") await drawSingle(document.getElementById("date-main").value, signal);
+      else if (view === "compare") await drawCompare(document.getElementById("date-top").value, document.getElementById("date-bottom").value, signal);
+      else if (view === "actual") await drawActual(document.getElementById("date-main").value, signal);
+      else await drawStripes(selectedIso(), signal);
+      if (token !== drawToken || quietLoadError(null, signal)) return;
       hint.textContent = "5°S–5°N mean, 120°E–80°W, surface to about 300 m.";
       document.body.dataset.ready = "1";
     } catch (error) {
-      if (token !== drawToken) return;
+      if (token !== drawToken || quietLoadError(error, signal)) return;
       hint.textContent = error.message || "The graphic could not be drawn.";
       document.body.dataset.ready = "error";
     }
@@ -924,6 +997,7 @@
   }
 
   function drawCurrent() {
+    stopLoads();
     return exclusive(function () { return drawCurrentNow(); });
   }
 

@@ -221,6 +221,11 @@ class PageTests(unittest.TestCase):
         self.assertIn("measureText(label)", html)
         self.assertIn("strokeText(label, centers[index], barY - 5)", html)
         self.assertIn("ctx.strokeStyle = spec.outline", html)
+        self.assertIn("Math.min(6, INDEX.years.length)", html)
+        self.assertIn('cache: "no-store"', html)
+        self.assertIn('error.name === "AbortError"', html)
+        self.assertIn("beforeunload", html)
+        self.assertIn("function paintStripes(frames)", html)
         self.assertIn("fillText(cardDate(), card.width - pad, dateY)", html)
         self.assertIn("cardMode", html)
 
