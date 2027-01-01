@@ -18,6 +18,8 @@ from lib.subsurface import (
     HOT,
     LAYOUT_REV,
     LEGACY_RIGHT,
+    _anomaly_cmap,
+    _stripe_rgba,
     anomaly_levels,
     anomaly_palette,
     classify,
@@ -302,7 +304,22 @@ class PageTests(unittest.TestCase):
         self.assertIn('error.name === "AbortError"', html)
         self.assertIn("beforeunload", html)
         self.assertIn("function paintStripes(frames)", html)
+        self.assertIn("deeper water is on the left, and the surface is on the right", html)
+        self.assertNotIn("the surface is on the left", html)
+        self.assertIn("(ndepth - 1) - ((x + 0.5) * (ndepth / colW) - 0.5)", html)
+        source = (ROOT / "lib" / "subsurface.py").read_text(encoding="utf-8")
+        self.assertIn(".T[:, ::-1]", source)
         self.assertIn("cardMode", html)
+
+    def test_stripe_surface_is_on_the_right(self) -> None:
+        grid = np.full((4, 2), np.nan)
+        grid[0, :] = 8.0
+        grid[-1, :] = -8.0
+        rgba = _stripe_rgba(grid, 10, 4, *_anomaly_cmap())
+        left = rgba[5, 0, :3]
+        right = rgba[5, -1, :3]
+        self.assertGreater(right[0], left[0])
+        self.assertGreater(left[2], right[2])
 
 
 if __name__ == "__main__":

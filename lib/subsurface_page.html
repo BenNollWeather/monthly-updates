@@ -152,7 +152,7 @@
     </section>
     <section class="notes">
       <p>Latitude-weighted mean from 5°S to 5°N and 120°E to 80°W, from the surface to 305 m. Copernicus Marine Service ARMOR3D. Anomalies are the difference from the 1993–2025 average for that day. February 29 is not in the archive.</p>
-      <p>El Niño stripes turn each year into one column for the month and day you choose. West is at the top, east is at the bottom, the surface is on the left, and deeper water is on the right.</p>
+      <p>El Niño stripes turn each year into one column for the month and day you choose. West is at the top, east is at the bottom, deeper water is on the left, and the surface is on the right.</p>
     </section>
   </main>
   <footer class="site-foot"><a href="https://www.bennollsays.com/about" aria-label="About" title="About"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11.2v5"/><path d="M12 8h.01" stroke-width="2.5"/></svg></a><a href="mailto:bennollweather@gmail.com" aria-label="Email Ben Noll" title="Email Ben Noll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 7 9-7"/></svg></a></footer>
@@ -953,7 +953,8 @@
       const out = wide.data;
       for (let row = 0; row < height; row++) {
         for (let x = 0; x < colW; x++) {
-          let src = (x + 0.5) * (ndepth / colW) - 0.5;
+          // Depth increases toward the left, so the surface is the right edge.
+          let src = (ndepth - 1) - ((x + 0.5) * (ndepth / colW) - 0.5);
           if (src < 0) src = 0;
           if (src > ndepth - 1) src = ndepth - 1;
           const i0 = src | 0;

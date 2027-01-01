@@ -982,7 +982,8 @@ def _stripe_rgba(grid: np.ndarray | None, height: int, depth_count: int, cmap, n
         rgba = np.empty((height, max(depth_count, 2), 4), dtype=float)
         rgba[...] = colors.to_rgba("#bdbdbd")
         return rgba
-    rotated = np.asarray(grid, dtype=float).T
+    # Depth increases toward the left, so the surface is the right edge.
+    rotated = np.asarray(grid, dtype=float).T[:, ::-1]
     source_y = np.linspace(0.0, 1.0, rotated.shape[0])
     target_y = np.linspace(0.0, 1.0, height)
     resized = np.empty((height, rotated.shape[1]), dtype=float)
