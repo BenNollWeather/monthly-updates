@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PAGE_PATH = "/weather/snow-forecast-monthly"
 TITLE = "Monthly snowfall scenarios"
 STATE_URI = "s3://bennollweather/snow-scenarios/state.json"
-LAYOUT_REV = "2"
+LAYOUT_REV = "3"
 ET = ZoneInfo("America/New_York")
 HINDCAST_YEARS = list(range(2006, 2026))
 MAX_LEAD = 1104
@@ -560,12 +560,6 @@ def render_figures(patterns, latitudes, longitudes, start: date, end: date, runs
     def draw(fig, rect, field):
         _draw_map(fig, rect, field, latitudes, longitudes, geoms, union, lakes_union, grid_lat, grid_lon)
 
-    for index, pattern in enumerate(patterns, start=1):
-        solo = plt.figure(figsize=(7.4, 4.6), facecolor="white")
-        draw(solo, [0.01, 0.02, 0.98, 0.96], pattern["mean"])
-        solo.savefig(work / f"scenario-{index}.png", dpi=160, facecolor="white", bbox_inches="tight", pad_inches=0.04)
-        plt.close(solo)
-
     # Point sizes match the original stacked card on a 10-inch width.
     card = plt.figure(figsize=(10.0, 12.0), facecolor="white")
     card.text(0.06, 0.962, TITLE, fontproperties=bold, fontsize=34, color="#171717", ha="left", va="center")
@@ -624,35 +618,93 @@ def swatch_html() -> str:
     return "".join(f'<i style="background:{color}"></i>' for color in COLORS)
 
 
-def _scenario_rows(scenarios: list[dict], stamp: str) -> str:
+def scenario_bin(values: np.ndarray) -> np.ndarray:
+    """Category index for the page canvas. 0 is uncolored. 1–9 are the anomaly colors."""
+    found = np.digitize(np.asarray(values, dtype=np.float64), LEVELS)
+    bins = np.zeros(np.shape(values), dtype=np.uint8)
+    finite = np.isfinite(values)
+    clipped = np.clip(found, 1, len(COLORS))
+    bins[finite] = clipped[finite].astype(np.uint8)
+    return bins
+
+
+def pack_pattern(field, latitudes, longitudes) -> tuple[dict, str]:
+    """Same category PNG the weekly snowfall map draws, masked to the drawn United States."""
+    from lib.snow_forecast import pack_snow
+
+    return pack_snow(
+        np.asarray(field, dtype=np.float64),
+        np.asarray(latitudes, dtype=np.float64),
+        np.asarray(longitudes, dtype=np.float64),
+        np.ones(np.shape(field), dtype=np.float64),
+        classify=scenario_bin,
+        vector_land=True,
+    )
+
+
+def _scenario_markup(scenarios: list[dict]) -> tuple[str, str, str]:
+    from lib.snow_anomaly import EXTENT, FRAME, STATE_LABELS, _label_row
+
     rows = []
+    images = []
+    maps = []
     for index, item in enumerate(scenarios, start=1):
         percent = int(item["percent"])
         description = str(item["description"])
         rank = LIKELIHOOD[index - 1] if index - 1 < len(LIKELIHOOD) else ""
-        src = f"/snow-forecast-monthly/scenario-{index}.png?v={stamp}"
         alt = html.escape(f"Scenario {index}, {percent} percent. {description}", quote=True)
+        field_id = f"scenario-field-{index}"
         rows.append(
             '<article class="scenario">'
+            '<div class="scenario-head">'
             '<div class="scenario-copy">'
             f'<p class="scenario-name">Scenario {index}</p>'
             f'<p class="scenario-pct">{percent}%</p>'
             f'<p class="scenario-rank">{html.escape(rank)}</p>'
             "</div>"
-            f'<img src="{src}" alt="{alt}">'
             f'<p class="scenario-blurb">{html.escape(description)}</p>'
+            "</div>"
+            '<div class="map-scroll">'
+            f'<canvas class="scenario-map" data-index="{index - 1}" role="img" aria-label="{alt}"></canvas>'
+            "</div>"
             "</article>"
         )
-    return "\n".join(rows)
+        meta = item.get("meta")
+        field = item.get("field")
+        if meta and field:
+            images.append(f'<img id="{field_id}" alt="" hidden src="data:image/png;base64,{field}">')
+            maps.append(
+                {
+                    "id": field_id,
+                    "nlat": int(meta["nlat"]),
+                    "nlon": int(meta["nlon"]),
+                    "latNorth": round(float(meta["latNorth"]), 5),
+                    "latSouth": round(float(meta["latSouth"]), 5),
+                    "lonWest": round(float(meta["lonWest"]), 5),
+                    "lonEast": round(float(meta["lonEast"]), 5),
+                }
+            )
+    payload = {
+        "colors": COLORS,
+        "frame": [FRAME[0], FRAME[1], FRAME[2], FRAME[3]],
+        "extent": [EXTENT[0], EXTENT[1], EXTENT[2], EXTENT[3]],
+        "labels": [_label_row(item) for item in STATE_LABELS],
+        "line": "#4a4a4a",
+        "maps": maps,
+    }
+    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    return "\n".join(rows), "\n".join(images), data
 
 
 def render_page(start: date, end: date, runs: list[date], scenarios: list[dict], stamp: str) -> str:
     from lib.c3s_globes import _seo, _site_nav
+    from lib.snow_anomaly import BASEMAP_URL
 
     template = (ROOT / "lib" / "snow_scenarios_page.html").read_text(encoding="utf-8")
     span = ap_range(start, end)
     source = source_line(start, end, runs)
     filename = f"monthly-snowfall-scenarios-{start.isoformat()}.png"
+    rows, fields, data = _scenario_markup(scenarios)
     return (
         template.replace("__TITLE__", TITLE)
         .replace("__SEO__", _seo(PAGE_PATH, TITLE))
@@ -661,7 +713,10 @@ def render_page(start: date, end: date, runs: list[date], scenarios: list[dict],
         .replace("__SWATCHES__", swatch_html())
         .replace("__CARD__", f"/snow-forecast-monthly/card.png?v={stamp}")
         .replace("__FILENAME__", filename)
-        .replace("__ROWS__", _scenario_rows(scenarios, stamp))
+        .replace("__ROWS__", rows)
+        .replace("__FIELDS__", fields)
+        .replace("__DATA__", data)
+        .replace("__BASEMAP__", BASEMAP_URL)
         .replace("__SOURCE__", html.escape(source))
     )
 
@@ -736,10 +791,17 @@ def build(now: datetime, work: Path) -> int:
     for index, pattern in enumerate(patterns, start=1):
         log(f"Scenario {index}: {pattern['percent']}% ({pattern['count']} members)")
     _card, descriptions = render_figures(patterns, latitudes, longitudes, start, end, pooled, work)
-    scenarios = [
-        {"percent": int(pattern["percent"]), "description": sentence}
-        for pattern, sentence in zip(patterns, descriptions)
-    ]
+    scenarios = []
+    for pattern, sentence in zip(patterns, descriptions):
+        meta, field = pack_pattern(pattern["mean"], latitudes, longitudes)
+        scenarios.append(
+            {
+                "percent": int(pattern["percent"]),
+                "description": sentence,
+                "field": field,
+                "meta": meta,
+            }
+        )
     html = render_page(start, end, pooled, scenarios, stamp)
     (work / "index.html").write_text(html, encoding="utf-8")
     (work / "state.json").write_text(

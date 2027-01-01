@@ -163,7 +163,9 @@ class GlobeVoteTests(unittest.TestCase):
         self.assertIn("<summary>Forecast</summary>", html)
         self.assertIn('href="/weather/snow-forecast">Weekly</a>', html)
         self.assertNotIn("snow-forecast#", html)
-        self.assertIn('href="/weather/snow-forecast-monthly">Scenarios</a>', html)
+        self.assertIn('href="/weather/snow-forecast-monthly">Monthly</a>', html)
+        self.assertNotIn("<summary>Monthly</summary>", html)
+        self.assertNotIn(">Scenarios</a>", html)
         self.assertLess(
             html.index("<summary>Moisture</summary>"),
             html.index('href="/climate/oceans">Oceans</a>'),

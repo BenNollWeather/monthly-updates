@@ -32,7 +32,7 @@ jobs:
       STATUS_S3_PREFIX: ${{ vars.STATUS_S3_PREFIX || 's3://bennollweather/climate_imagery/status' }}
       PRODUCT_ID: snow-scenarios
       PRODUCT_SCHEDULE: "15:41 UTC"
-      PRODUCT_OUTPUTS_JSON: '["s3://bennollweather/snow-forecast-monthly","s3://bennollweather/snow-forecast-monthly/scenario-1.png","s3://bennollweather/snow-forecast-monthly/scenario-2.png","s3://bennollweather/snow-forecast-monthly/scenario-3.png","s3://bennollweather/snow-forecast-monthly/card.png"]'
+      PRODUCT_OUTPUTS_JSON: '["s3://bennollweather/snow-forecast-monthly","s3://bennollweather/snow-forecast-monthly/card.png"]'
       ECDS_URL: https://ecds.ecmwf.int/api
       MPLCONFIGDIR: /tmp/matplotlib
       CARTOPY_DATA_DIR: /tmp/cartopy
@@ -92,13 +92,6 @@ jobs:
             --content-type "text/html; charset=utf-8" \
             --cache-control "no-cache, no-store, must-revalidate" \
             --only-show-errors
-          compgen -G "$WORK_ROOT/scenario-*.png" >/dev/null || { echo "Scenario maps were not written." >&2; exit 1; }
-          for image in "$WORK_ROOT"/scenario-*.png; do
-            aws s3 cp "$image" "s3://bennollweather/snow-forecast-monthly/$(basename "$image")" \
-              --content-type "image/png" \
-              --cache-control "public, max-age=300" \
-              --only-show-errors
-          done
           aws s3 cp "$WORK_ROOT/card.png" s3://bennollweather/snow-forecast-monthly/card.png \
             --content-type "image/png" \
             --cache-control "public, max-age=300" \
