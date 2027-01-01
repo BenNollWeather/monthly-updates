@@ -182,7 +182,7 @@ class MoisturePageTests(unittest.TestCase):
         )
         self.assertLess(
             html.index("<summary>Moisture</summary>"),
-            html.index('href="/climate/oceans">Oceans</a>'),
+            html.index('href="/climate/oceans">Surface</a>'),
         )
         self.assertLess(
             html.index("<summary>Moisture</summary>"),
@@ -261,7 +261,7 @@ class MoisturePageTests(unittest.TestCase):
             )
             self.assertLess(
                 text.index('link("/climate/moisture-trends", "Trends")'),
-                text.index('link("/climate/oceans", "Oceans")'),
+                text.index('link("/climate/oceans", "Surface")'),
             )
             self.assertIn('link("/weather/snow-anomaly", "Anomaly")', text)
             self.assertIn('link("/weather/snow-forecast", "Weekly")', text)

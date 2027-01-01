@@ -151,7 +151,9 @@ class PageTests(unittest.TestCase):
             make_view("heatwaves", date(2026, 11, 3)),
         ]
         html = render_page(views, width=2400, height=1200)
-        self.assertIn('href="/climate/oceans" aria-current="page">Oceans</a>', html)
+        self.assertIn('href="/climate/oceans" aria-current="page">Surface</a>', html)
+        self.assertIn('href="/climate/oceans-subsurface">Subsurface</a>', html)
+        self.assertIn("<summary>Oceans</summary>", html)
         self.assertIn('rel="canonical" href="https://benweather.com/climate/oceans"', html)
         self.assertIn(">Sea temperature anomalies</button>", html)
         self.assertIn(">Sea temperatures</button>", html)
@@ -239,14 +241,20 @@ class PageTests(unittest.TestCase):
             "operational_bundle/bin/update_s3_portal_standalone.sh",
         ):
             text = (ROOT / rel).read_text(encoding="utf-8")
-            self.assertIn('link("/climate/oceans", "Oceans")', text)
+            self.assertIn('link("/climate/oceans", "Surface")', text)
+            self.assertIn('link("/climate/oceans-subsurface", "Subsurface")', text)
+            self.assertNotIn('link("/climate/oceans", "Oceans")', text)
             self.assertLess(
                 text.index('link("/climate/headlines", "Headlines")'),
                 text.index('link("/climate/moisture-trends", "Trends")'),
             )
             self.assertLess(
                 text.index('link("/climate/moisture-trends", "Trends")'),
-                text.index('link("/climate/oceans", "Oceans")'),
+                text.index('link("/climate/oceans", "Surface")'),
+            )
+            self.assertLess(
+                text.index('link("/climate/oceans", "Surface")'),
+                text.index('link("/climate/oceans-subsurface", "Subsurface")'),
             )
 
     def test_the_job_runs_once_a_day(self) -> None:

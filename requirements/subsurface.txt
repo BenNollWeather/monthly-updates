@@ -1,0 +1,4 @@
+zarr<3
+s3fs
+numcodecs
+copernicusmarine

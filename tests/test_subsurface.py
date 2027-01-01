@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Tests for the subsurface page, bins, and schedule."""
+
+from __future__ import annotations
+
+import os
+import struct
+import unittest
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+
+from lib.subsurface import (
+    CMEMS_MY,
+    CMEMS_NRT,
+    HEADER,
+    HOT,
+    LAYOUT_REV,
+    LEGACY_RIGHT,
+    anomaly_levels,
+    anomaly_palette,
+    classify,
+    cmems_has_no_data,
+    credentials_present,
+    dataset_for_year,
+    hot_offset,
+    mmdd,
+    needs_publish,
+    pack_year,
+    page_layout,
+    pending_days,
+    plane_offset,
+    render_page,
+    temperature_levels,
+    temperature_palette,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class BinTests(unittest.TestCase):
+    def test_anomaly_bins_match_the_palette(self) -> None:
+        levels = anomaly_levels()
+        palette = anomaly_palette()
+        self.assertEqual(len(palette), 42)
+        self.assertEqual(palette[0], "#173f7a")
+        self.assertEqual(palette[0], palette[1])
+        self.assertEqual(palette[-1], "#f6cdf0")
+        self.assertEqual(palette[-1], palette[-2])
+        self.assertEqual(int(classify(np.array([np.nan]), levels)[0]), 0)
+        self.assertEqual(int(classify(np.array([-6.0]), levels)[0]), 1)
+        self.assertEqual(int(classify(np.array([20.0]), levels)[0]), len(palette))
+
+    def test_temperature_palette_has_an_under_and_over_color(self) -> None:
+        palette = temperature_palette()
+        self.assertEqual(len(palette), len(temperature_levels()) + 1)
+        self.assertEqual(palette[0], palette[1])
+        self.assertEqual(palette[-1], palette[-2])
+
+    def test_year_file_round_trip_offsets(self) -> None:
+        anomaly = np.zeros((2, 2, 3), dtype=np.uint8)
+        anomaly[1, 0, 1] = 5
+        temperature = np.ones_like(anomaly)
+        blob = pack_year(
+            1993,
+            [101, 102],
+            anomaly,
+            temperature,
+            [(0, 0, 10), (1, 1, 20)],
+            [(0, 1, 30), (1, 2, 40)],
+        )
+        self.assertTrue(blob.startswith(b"SUB1"))
+        _magic, version, year, ntime, ndepth, nlon, _reserved = HEADER.unpack_from(blob)
+        self.assertEqual((version, year, ntime, ndepth, nlon), (1, 1993, 2, 2, 3))
+        offset = plane_offset(2, 2, 3, 1, "anomaly")
+        self.assertEqual(blob[offset + 1], 5)
+        hot = struct.unpack_from(HOT.format, blob, hot_offset(2, 2, 3, 1))
+        self.assertEqual(hot, (1, 1, 20, 1, 2, 40))
+        self.assertEqual(mmdd(date(2026, 12, 25)), 1225)
+
+
+class ScheduleTests(unittest.TestCase):
+    def test_february_29_is_skipped_and_catchup_is_capped(self) -> None:
+        days = pending_days(date(2024, 2, 27), date(2024, 3, 2))
+        self.assertEqual(days[0], date(2024, 2, 28))
+        self.assertNotIn(date(2024, 2, 29), days)
+        self.assertIn(date(2024, 3, 1), days)
+        self.assertEqual(len(pending_days(date(2026, 1, 1), date(2026, 2, 1))), 14)
+
+    def test_an_unchanged_archive_is_not_published_again(self) -> None:
+        state = {"end": "2026-12-25", "layout": LAYOUT_REV}
+        public = {"archiveEnd": "2026-12-25", "layout": LAYOUT_REV}
+        self.assertFalse(needs_publish(state, public, "2026-12-25"))
+        self.assertTrue(needs_publish({}, None, "2026-12-25"))
+        self.assertTrue(needs_publish(state, {"archiveEnd": "2026-12-24", "layout": LAYOUT_REV}, "2026-12-25"))
+
+    def test_missing_credentials_are_a_skip_not_a_failure(self) -> None:
+        keys = ("COPERNICUSMARINE_SERVICE_USERNAME", "COPERNICUSMARINE_SERVICE_PASSWORD")
+        saved = {key: os.environ.get(key) for key in keys}
+        try:
+            for key in keys:
+                os.environ.pop(key, None)
+            self.assertFalse(credentials_present())
+            os.environ[keys[0]] = "user"
+            os.environ[keys[1]] = "pw"
+            self.assertTrue(credentials_present())
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        source = (ROOT / "lib" / "subsurface.py").read_text(encoding="utf-8")
+        self.assertIn("Skipping the archive append", source)
+        self.assertTrue(cmems_has_no_data(RuntimeError("values exceed the dataset coordinates on the time dimension")))
+        self.assertFalse(cmems_has_no_data(RuntimeError("connection reset")))
+        self.assertEqual(dataset_for_year(2024), CMEMS_MY)
+        self.assertEqual(dataset_for_year(2025), CMEMS_NRT)
+
+    def test_the_job_checks_four_times_and_leaves_surface_oceans_alone(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "subsurface.yml").read_text(encoding="utf-8")
+        oceans = (ROOT / ".github" / "workflows" / "oceans.yml").read_text(encoding="utf-8")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("monthly-updates-subsurface", workflow)
+        self.assertIn("02:41, 08:41, 14:41, and 20:41 UTC", workflow)
+        self.assertIn("workflow_dispatch", workflow)
+        self.assertNotIn("cron:", workflow)
+        self.assertNotIn("subsurface_dual", workflow)
+        self.assertIn("No new page to upload.", workflow)
+        self.assertIn("no-cache, no-store, must-revalidate", workflow)
+        self.assertIn("| Subsurface | 02:41, 08:41, 14:41, and 20:41 every day |", readme)
+        self.assertIn("| Oceans | 20:41 every day |", readme)
+        self.assertIn("20:41 UTC", oceans)
+        self.assertNotIn("08:41", oceans)
+
+
+class PageTests(unittest.TestCase):
+    def test_the_page_has_four_plots_cards_and_mp4(self) -> None:
+        html = render_page()
+        self.assertIn('href="/climate/oceans-subsurface" aria-current="page">Subsurface</a>', html)
+        self.assertIn('href="/climate/oceans">Surface</a>', html)
+        self.assertIn("<summary>Oceans</summary>", html)
+        self.assertIn('rel="canonical" href="https://benweather.com/climate/oceans-subsurface"', html)
+        self.assertIn(">Anomaly</button>", html)
+        self.assertIn(">Comparison</button>", html)
+        self.assertIn(">Temperature</button>", html)
+        self.assertIn(">El Niño stripes</button>", html)
+        self.assertIn(">Download</button>", html)
+        self.assertIn(">Make MP4</button>", html)
+        self.assertIn("The last frame then holds for one more second.", html)
+        self.assertIn("Libre Franklin", html)
+        self.assertIn("/latest_posts/brand/bnw-brick-black.png", html)
+        self.assertNotIn(LEGACY_RIGHT, html)
+        self.assertNotIn("Franklin ITC", html)
+        self.assertIn("const LAYOUT = ", html)
+        layout = page_layout()
+        self.assertAlmostEqual(layout["single"]["section"][1], 0.15, places=6)
+        self.assertEqual(layout["single"]["lon"], [125, 280])
+        self.assertEqual(layout["actual"]["lon"], [120, 280])
+        self.assertIn("face", layout["single"])
+        self.assertIn("face", layout["compare"])
+        self.assertNotIn("face", layout["actual"])
+        self.assertLess(html.index(">Anomaly</button>"), html.index(">Comparison</button>"))
+        self.assertLess(html.index(">Comparison</button>"), html.index(">Temperature</button>"))
+        self.assertLess(html.index(">Temperature</button>"), html.index(">El Niño stripes</button>"))
+
+
+if __name__ == "__main__":
+    unittest.main()

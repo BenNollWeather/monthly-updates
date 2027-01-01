@@ -15,6 +15,7 @@ EventBridge starts the daily snow, rainfall, temperature, and ocean jobs. Foreca
 | Atmospheric rivers | 02:41, 10:41, 14:41, and 22:41 every day | IFS integrated vapor transport. 00 and 12 UTC use 168 hours. 06 and 18 UTC use 144 hours. Categories follow Ralph et al. (2019). |
 | Weekly maximum and minimum temperature | 02:41, 10:41, 14:41, and 22:41 every day | IFS maximum and minimum since the previous step, and AIFS temperature every 6 hours. Both maps use 10°F bins, from −10°F and lower through 110°F and higher. |
 | Oceans | 20:41 every day | NASA MUR sea-surface temperature and anomaly, and NOAA Coral Reef Watch marine heatwaves |
+| Subsurface | 02:41, 08:41, 14:41, and 20:41 every day | Equatorial Pacific subsurface temperature from Copernicus ARMOR3D, including El Niño stripes. An unchanged archive is not published again. |
 | ECMWF seasonal | 12:41 on the 6th | Seasonal fields are typically in by 12:30 |
 | ERA5 extremes | 18:41 on the 6th | Monthly means are usually published around the 6th |
 | ERA5 precipitable water | 21:41 on the 6th | Same release, after extremes |

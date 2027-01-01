@@ -168,7 +168,7 @@ class GlobeVoteTests(unittest.TestCase):
         self.assertNotIn(">Scenarios</a>", html)
         self.assertLess(
             html.index("<summary>Moisture</summary>"),
-            html.index('href="/climate/oceans">Oceans</a>'),
+            html.index('href="/climate/oceans">Surface</a>'),
         )
         self.assertIn('href="/graphics/copernicus">Copernicus</a>', html)
         self.assertIn("Climate headlines", html)

@@ -1,0 +1,127 @@
+name: Subsurface
+on:
+  # EventBridge rule monthly-updates-subsurface fires this at
+  # 02:41, 08:41, 14:41, and 20:41 UTC.
+  # A run whose archive day and layout are already published does not upload again.
+  # New days need COPERNICUSMARINE_SERVICE_USERNAME and
+  # COPERNICUSMARINE_SERVICE_PASSWORD. Without them the append is skipped.
+  workflow_dispatch:
+    inputs:
+      upload_to_s3:
+        description: "Upload the page, extracts, and legacy images"
+        required: false
+        default: true
+        type: boolean
+      scheduled:
+        description: "Count this run as the scheduled event"
+        required: false
+        default: false
+        type: boolean
+concurrency:
+  group: monthly-subsurface
+  cancel-in-progress: false
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      WORK_ROOT: /tmp/monthly-updates/subsurface
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      AWS_PROFILE: ""
+      STATUS_S3_PREFIX: ${{ vars.STATUS_S3_PREFIX || 's3://bennollweather/climate_imagery/status' }}
+      PRODUCT_ID: subsurface
+      PRODUCT_SCHEDULE: "02:41, 08:41, 14:41, and 20:41 UTC"
+      PRODUCT_OUTPUTS_JSON: '["s3://bennollweather/climate/oceans-subsurface","s3://bennollweather/climate/oceans-subsurface/index.json","s3://bennollweather/climate_imagery/subsurface_hovmoller.png","s3://bennollweather/climate_imagery/el_nino_stripes.png","s3://bennollweather/climate_imagery/subsurface_anom_actual.png"]'
+      MPLCONFIGDIR: /tmp/matplotlib
+      MPLBACKEND: Agg
+      CARTOPY_DATA_DIR: /tmp/cartopy
+      PYTHONUNBUFFERED: "1"
+      SCHEDULED_EVENT: ${{ inputs.scheduled }}
+      COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
+      COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements/maps.txt
+      - name: Install libraries
+        run: |
+          pip install -r requirements/maps.txt
+          pip install -r requirements/subsurface.txt
+
+      - name: Record start
+        run: |
+          echo "RUN_STARTED_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+          echo "RUN_STARTED_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: Configure temporary AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: subsurface-${{ github.run_id }}
+
+      - name: Process
+        id: process
+        run: python -m lib.subsurface
+
+      - name: Upload page
+        id: upload
+        if: ${{ steps.process.outcome == 'success' && inputs.upload_to_s3 }}
+        run: |
+          if [[ -z "${AWS_PROFILE:-}" ]]; then unset AWS_PROFILE; fi
+          if [[ ! -f "$WORK_ROOT/index.html" ]]; then
+            echo "No new page to upload."
+            exit 0
+          fi
+          aws s3 cp "$WORK_ROOT/index.html" s3://bennollweather/climate/oceans-subsurface \
+            --content-type "text/html; charset=utf-8" \
+            --cache-control "no-cache, no-store, must-revalidate" \
+            --only-show-errors
+          aws s3 cp "$WORK_ROOT/index.json" s3://bennollweather/climate/oceans-subsurface/index.json \
+            --content-type "application/json" \
+            --cache-control "no-cache" \
+            --only-show-errors
+          latest="$(cat "$WORK_ROOT/latest-year.txt")"
+          for bin in "$WORK_ROOT"/bins/*.bin; do
+            [[ -e "$bin" ]] || continue
+            name="$(basename "$bin")"
+            cache="public, max-age=86400"
+            if [[ "$name" == "$latest.bin" ]]; then cache="public, max-age=300"; fi
+            aws s3 cp "$bin" "s3://bennollweather/climate/oceans-subsurface/$name" \
+              --content-type "application/octet-stream" \
+              --cache-control "$cache" \
+              --only-show-errors
+          done
+          for name in subsurface_hovmoller.png el_nino_stripes.png subsurface_anom_actual.png; do
+            aws s3 cp "$WORK_ROOT/$name" "s3://bennollweather/climate_imagery/$name" \
+              --content-type "image/png" \
+              --cache-control "public, max-age=300" \
+              --only-show-errors
+          done
+          aws s3 cp "$WORK_ROOT/state.json" s3://bennollweather/subsurface_archive/state.json \
+            --content-type "application/json" \
+            --cache-control "no-cache" \
+            --only-show-errors
+
+      - name: Publish heartbeat
+        if: ${{ always() && inputs.upload_to_s3 }}
+        run: |
+          if [[ -z "${AWS_PROFILE:-}" ]]; then unset AWS_PROFILE; fi
+          if [[ "${{ steps.process.outcome }}" == "success" && "${{ steps.upload.outcome }}" == "success" ]]; then
+            bash .github/scripts/report_status.sh success "Workflow completed and production uploads succeeded."
+          else
+            bash .github/scripts/report_status.sh failure "Processing or production upload failed."
+          fi
+      - name: Delete downloads and imagery
+        if: always()
+        run: bash .github/scripts/cleanup.sh
+      - name: Fail the job when processing failed
+        if: always() && (steps.process.outcome == 'failure' || steps.upload.outcome == 'failure')
+        run: exit 1
