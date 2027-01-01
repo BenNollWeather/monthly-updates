@@ -77,12 +77,6 @@ ANOMALY_STOPS = (
     (0.9625, "#e59ae0"),
     (1.0, "#f6cdf0"),
 )
-# Past the outer stops. The ramp itself ends on these, so an unclipped sample
-# of the extension repeats the end color. These stay off white and off black.
-ANOMALY_UNDER = "#0a1c40"
-ANOMALY_OVER = "#ffadff"
-TEMPERATURE_UNDER = "#021014"
-TEMPERATURE_OVER = "#f4ff8a"
 MONTHS = (
     "",
     "Jan.",
@@ -156,15 +150,6 @@ def _hex_color(rgba: np.ndarray) -> str:
     return f"#{red:02x}{green:02x}{blue:02x}"
 
 
-def _cmap_with_ends(cmap, under: str, over: str):
-    """Give values outside the levels their own colors.
-
-    BoundaryNorm maps those values past the colormap. Without under and over
-    colors, that sample clamps to the first and last stops.
-    """
-    return cmap.with_extremes(under=under, over=over)
-
-
 def _sample_palette(levels: np.ndarray, cmap) -> list[str]:
     from matplotlib import colors
 
@@ -179,6 +164,7 @@ def _sample_palette(levels: np.ndarray, cmap) -> list[str]:
 
 @lru_cache(maxsize=1)
 def anomaly_palette() -> list[str]:
+    """Original anomaly legend. Values past either end keep that end's color."""
     from matplotlib import colors
 
     cmap = colors.LinearSegmentedColormap.from_list(
@@ -186,16 +172,15 @@ def anomaly_palette() -> list[str]:
         list(ANOMALY_STOPS),
         N=256,
     )
-    cmap = _cmap_with_ends(cmap, ANOMALY_UNDER, ANOMALY_OVER)
     return _sample_palette(anomaly_levels(), cmap)
 
 
 @lru_cache(maxsize=1)
 def temperature_palette() -> list[str]:
+    """cmocean thermal, unchanged. Values past either end keep that end's color."""
     import cmocean
 
-    cmap = _cmap_with_ends(cmocean.cm.thermal, TEMPERATURE_UNDER, TEMPERATURE_OVER)
-    return _sample_palette(temperature_levels(), cmap)
+    return _sample_palette(temperature_levels(), cmocean.cm.thermal)
 
 
 def classify(values: np.ndarray, levels: np.ndarray) -> np.ndarray:
@@ -703,7 +688,6 @@ def _anomaly_cmap():
     from matplotlib import colors
 
     cmap = colors.LinearSegmentedColormap.from_list("subsurface_positive_emphasis", list(ANOMALY_STOPS), N=256)
-    cmap = _cmap_with_ends(cmap, ANOMALY_UNDER, ANOMALY_OVER)
     norm = colors.BoundaryNorm(anomaly_levels(), ncolors=cmap.N, clip=False)
     return cmap, norm
 
@@ -854,7 +838,7 @@ def render_actual_png(path: Path, depth, longitude, anomaly: np.ndarray, tempera
 
     anom_cmap, anom_norm = _anomaly_cmap()
     levels = temperature_levels()
-    temp_cmap = _cmap_with_ends(cmocean.cm.thermal, TEMPERATURE_UNDER, TEMPERATURE_OVER)
+    temp_cmap = cmocean.cm.thermal
     temp_norm = colors.BoundaryNorm(levels, ncolors=temp_cmap.N, clip=False)
     fig = plt.figure(figsize=(20, 20), dpi=100, facecolor="black")
     top = fig.add_axes([0.115, 0.555, 0.855, 0.225])
