@@ -206,17 +206,12 @@
     return !!(meta && meta.days.indexOf(codeOf(iso)) >= 0);
   }
 
-  function nearestCode(year, code) {
-    const meta = yearMeta(year);
-    if (!meta || !meta.days.length) return null;
-    if (meta.days.indexOf(code) >= 0) return code;
-    let best = meta.days[0];
-    let score = Math.abs(meta.days[0] - code);
-    meta.days.forEach(function (day) {
-      const next = Math.abs(day - code);
-      if (next < score) { best = day; score = next; }
-    });
-    return best;
+  // Latest day against that same day 29 years earlier: 2026 with 1997, then 2027 with 1998.
+  function comparePair(end) {
+    const latestYear = Number(end.slice(0, 4));
+    const startYear = Number(INDEX.archiveStart.slice(0, 4));
+    const earlierYear = Math.max(startYear, latestYear - 29);
+    return { top: isoFrom(earlierYear, codeOf(end)), bottom: end };
   }
 
   function hexRgb(hex) {
@@ -1069,7 +1064,6 @@
   function showControls() {
     controls.replaceChildren();
     const end = INDEX.archiveEnd;
-    const code = codeOf(end);
     if (view === "stripes") {
       const monthLabel = document.createElement("label");
       monthLabel.textContent = "Month";
@@ -1102,8 +1096,8 @@
       return;
     }
     if (view === "compare") {
-      const topCode = nearestCode(1997, code) || code;
-      controls.append(dateInput("date-top", isoFrom(1997, topCode)), dateInput("date-bottom", end));
+      const pair = comparePair(end);
+      controls.append(dateInput("date-top", pair.top), dateInput("date-bottom", pair.bottom));
       return;
     }
     controls.append(dateInput("date-main", end));
@@ -1414,8 +1408,9 @@
     const note = span.sampled ? " Using 366 evenly spaced days from " + span.total + "." : "";
     status.textContent = "Drawing " + span.days.length + " frames." + note;
     const active = view;
-    const topYear = active === "compare" ? Number(document.getElementById("date-top").value.slice(0, 4)) : 1997;
-    const bottomYear = active === "compare" ? Number(document.getElementById("date-bottom").value.slice(0, 4)) : Number(end.slice(0, 4));
+    const pair = comparePair(INDEX.archiveEnd);
+    const topYear = active === "compare" ? Number(document.getElementById("date-top").value.slice(0, 4)) : Number(pair.top.slice(0, 4));
+    const bottomYear = active === "compare" ? Number(document.getElementById("date-bottom").value.slice(0, 4)) : Number(pair.bottom.slice(0, 4));
     const samples = [];
     let description = null;
     let encoder;

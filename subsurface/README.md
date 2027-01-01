@@ -9,7 +9,9 @@ The daily archive stays private at
 It is a Zarr format 2 store. The job opens it with zarr 3, which current
 xarray requires.
 The page at `/climate/oceans-subsurface` draws from yearly uint8 extracts in
-that same public prefix. Legacy PNGs still overwrite:
+that same public prefix. The comparison opens on the latest day and that
+same day 29 years earlier, so 2026 is shown with 1997 and 2027 with 1998.
+Legacy PNGs still overwrite:
 
 - `climate_imagery/subsurface_hovmoller.png`
 - `climate_imagery/el_nino_stripes.png`
