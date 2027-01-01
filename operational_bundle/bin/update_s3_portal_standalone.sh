@@ -211,7 +211,7 @@ current_tab = {
 }.get(source_prefix.rstrip("/"), "")
 def site_nav(current):
     def link(href, label):
-        on = href == current or (current == "/weather/snow-forecast" and href == "/weather/snow-forecast#ecmwf")
+        on = href == current
         attr = ' aria-current="page"' if on else ""
         return f'<a href="{href}"{attr}>{label}</a>'
     script = """
@@ -262,13 +262,7 @@ def site_nav(current):
         '<details class="menu">',
         "<summary>Forecast</summary>",
         '<div class="panel">',
-        '<details class="menu">',
-        "<summary>Weekly</summary>",
-        '<div class="panel">',
-        link("/weather/snow-forecast#ecmwf", "ECMWF"),
-        link("/weather/snow-forecast#aifs", "ECMWF-AIFS"),
-        "</div>",
-        "</details>",
+        link("/weather/snow-forecast", "Weekly"),
         '<details class="menu">',
         "<summary>Monthly</summary>",
         '<div class="panel">',

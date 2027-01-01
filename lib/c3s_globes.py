@@ -1186,9 +1186,7 @@ def render_page(payload: dict) -> str:
 
 def _site_nav(current: str) -> str:
     def link(href: str, label: str) -> str:
-        on = href == current or (
-            current == "/weather/snow-forecast" and href == "/weather/snow-forecast#ecmwf"
-        )
+        on = href == current
         attr = ' aria-current="page"' if on else ""
         return f'<a href="{href}"{attr}>{label}</a>'
 
@@ -1225,13 +1223,7 @@ def _site_nav(current: str) -> str:
         '<details class="menu">',
         "<summary>Forecast</summary>",
         '<div class="panel">',
-        '<details class="menu">',
-        "<summary>Weekly</summary>",
-        '<div class="panel">',
-        link("/weather/snow-forecast#ecmwf", "ECMWF"),
-        link("/weather/snow-forecast#aifs", "ECMWF-AIFS"),
-        "</div>",
-        "</details>",
+        link("/weather/snow-forecast", "Weekly"),
         '<details class="menu">',
         "<summary>Monthly</summary>",
         '<div class="panel">',

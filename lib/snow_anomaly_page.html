@@ -1439,23 +1439,12 @@
 
   let forecastModel = "ecmwf";
 
-  function markForecastLink(name) {
-    document.querySelectorAll('nav a[href^="/weather/snow-forecast#"]').forEach((link) => {
-      const hash = (link.getAttribute("href") || "").split("#")[1];
-      if (hash === name) link.setAttribute("aria-current", "page");
-      else link.removeAttribute("aria-current");
-    });
-  }
-
   function showView(name, fromUser) {
     if (!VIEWS) return;
     if (name === "forecast") name = forecastModel;
     if (!VIEWS[name]) return;
     active = name;
-    if (name === "ecmwf" || name === "aifs") {
-      forecastModel = name;
-      markForecastLink(name);
-    }
+    if (name === "ecmwf" || name === "aifs") forecastModel = name;
     const forecast = discreteKind(VIEWS[name]);
     document.querySelectorAll("#model-row [data-view]").forEach((button) => {
       button.setAttribute("aria-selected", button.dataset.view === name ? "true" : "false");

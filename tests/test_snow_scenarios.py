@@ -83,7 +83,7 @@ class PageTests(unittest.TestCase):
             date(2027, 1, 2),
             date(2027, 2, 2),
             [date(2027, 1, 1)],
-            ["Snowy Northeast"],
+            [{"percent": 46, "description": "Snowy Northeast"}],
             "2027-01-02-2027-02-02-2027-01-01",
         )
         self.assertIn(f"<title>{TITLE}</title>", html)
@@ -94,11 +94,17 @@ class PageTests(unittest.TestCase):
         self.assertIn(COLORS[-1], html)
         self.assertIn('download="monthly-snowfall-scenarios-2027-01-02.png"', html)
         self.assertIn("/snow-forecast-monthly/card.png?v=2027-01-02-2027-02-02-2027-01-01", html)
+        self.assertIn("/snow-forecast-monthly/scenario-1.png?v=2027-01-02-2027-02-02-2027-01-01", html)
+        self.assertIn('class="scenario-pct">46%</p>', html)
+        self.assertIn('class="scenario-rank">Most likely</p>', html)
+        self.assertIn('class="scenario-blurb">Snowy Northeast</p>', html)
+        self.assertNotIn("/snow-forecast-monthly/map.png", html)
         self.assertIn(f'href="{PAGE_PATH}" aria-current="page">Scenarios</a>', html)
-        self.assertIn("<summary>Weekly</summary>", html)
+        self.assertIn('href="/weather/snow-forecast">Weekly</a>', html)
+        self.assertNotIn("<summary>Weekly</summary>", html)
         self.assertIn("<summary>Monthly</summary>", html)
         self.assertNotIn("Possible January", html)
-        self.assertIn('href="/weather/snow-forecast#ecmwf">ECMWF</a>', html)
+        self.assertNotIn("snow-forecast#", html)
 
     def test_workflow_is_dispatch_only(self):
         workflow = (ROOT / ".github/workflows/snow-scenarios.yml").read_text(encoding="utf-8")

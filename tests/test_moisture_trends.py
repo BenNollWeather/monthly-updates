@@ -264,7 +264,8 @@ class MoisturePageTests(unittest.TestCase):
                 text.index('link("/climate/oceans", "Oceans")'),
             )
             self.assertIn('link("/weather/snow-anomaly", "Anomaly")', text)
-            self.assertIn('link("/weather/snow-forecast#ecmwf", "ECMWF")', text)
+            self.assertIn('link("/weather/snow-forecast", "Weekly")', text)
+            self.assertNotIn("snow-forecast#", text)
             self.assertIn('link("/weather/snow-forecast-monthly", "Scenarios")', text)
             self.assertIn('link("/graphics/moisture", "Moisture")', text)
             self.assertNotIn('link("/moisture-trends", "Moisture trends")', text)

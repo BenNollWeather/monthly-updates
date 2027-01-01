@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import html
 import json
 import os
 import re
@@ -26,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PAGE_PATH = "/weather/snow-forecast-monthly"
 TITLE = "Monthly snowfall scenarios"
 STATE_URI = "s3://bennollweather/snow-scenarios/state.json"
+LAYOUT_REV = "2"
 ET = ZoneInfo("America/New_York")
 HINDCAST_YEARS = list(range(2006, 2026))
 MAX_LEAD = 1104
@@ -445,6 +447,7 @@ def _fonts():
         fm.FontProperties(fname=str(folder / "LibreFranklin-Bold.ttf")),
         fm.FontProperties(fname=str(folder / "LibreFranklin-SemiBold.ttf")),
         fm.FontProperties(fname=str(folder / "LibreFranklin-Regular.ttf")),
+        fm.FontProperties(fname=str(folder / "LibreFranklin-Light.ttf")),
     )
 
 
@@ -547,55 +550,27 @@ def render_figures(patterns, latitudes, longitudes, start: date, end: date, runs
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
 
-    bold, semi, regular = _fonts()
+    bold, semi, regular, light = _fonts()
     geoms, union, lakes_union = _conus()
     grid_lon = np.arange(-125.0, -66.5, 0.2)
     grid_lat = np.arange(24.0, 50.0, 0.2)
     descriptions = [describe(regional_stats(item["mean"], latitudes, longitudes)) for item in patterns]
     span = ap_range(start, end)
 
-    def panels(fig, top: float):
-        count = len(patterns)
-        height = 0.72 / count
-        for index, pattern in enumerate(patterns):
-            bottom = top - (index + 1) * (height + 0.02) + 0.02
-            _draw_map(
-                fig,
-                [0.22, bottom, 0.50, height * 0.86],
-                pattern["mean"],
-                latitudes,
-                longitudes,
-                geoms,
-                union,
-                lakes_union,
-                grid_lat,
-                grid_lon,
-            )
-            fig.text(0.04, bottom + height * 0.62, f"Scenario {index + 1}", fontproperties=bold, fontsize=15, color="#171717", va="center")
-            fig.text(0.04, bottom + height * 0.38, f"{pattern['percent']}%", fontproperties=bold, fontsize=28, color="#1c1c1c", va="center")
-            rank = LIKELIHOOD[index] if index < len(LIKELIHOOD) else ""
-            fig.text(0.04, bottom + height * 0.16, rank, fontproperties=regular, fontsize=11, color="#5c656e", va="center")
-            fig.text(
-                0.745,
-                bottom + height * 0.42,
-                textwrap.fill(descriptions[index], 18),
-                fontproperties=semi,
-                fontsize=12,
-                color="#1c1c1c",
-                va="center",
-                linespacing=1.35,
-            )
+    def draw(fig, rect, field):
+        _draw_map(fig, rect, field, latitudes, longitudes, geoms, union, lakes_union, grid_lat, grid_lon)
 
-    page = plt.figure(figsize=(12.8, 12.2), facecolor="white")
-    panels(page, 0.96)
-    page_path = work / "map.png"
-    page.savefig(page_path, dpi=160, facecolor="white", bbox_inches="tight", pad_inches=0.35)
-    plt.close(page)
+    for index, pattern in enumerate(patterns, start=1):
+        solo = plt.figure(figsize=(7.4, 4.6), facecolor="white")
+        draw(solo, [0.01, 0.02, 0.98, 0.96], pattern["mean"])
+        solo.savefig(work / f"scenario-{index}.png", dpi=160, facecolor="white", bbox_inches="tight", pad_inches=0.04)
+        plt.close(solo)
 
-    card = plt.figure(figsize=(12.8, 15.4), facecolor="white")
-    card.text(0.06, 0.955, TITLE, fontproperties=bold, fontsize=28, color="#171717", ha="left", va="center")
-    card.text(0.06, 0.915, span, fontproperties=semi, fontsize=16, color="#5c656e", ha="left", va="center")
-    swatch_left, swatch_right, swatch_bottom = 0.06, 0.62, 0.868
+    # Point sizes match the original stacked card on a 10-inch width.
+    card = plt.figure(figsize=(10.0, 12.0), facecolor="white")
+    card.text(0.06, 0.962, TITLE, fontproperties=bold, fontsize=34, color="#171717", ha="left", va="center")
+    card.text(0.06, 0.918, span, fontproperties=semi, fontsize=19, color="#5c656e", ha="left", va="center")
+    swatch_left, swatch_right, swatch_bottom = 0.06, 0.62, 0.872
     width = (swatch_right - swatch_left) / len(COLORS)
     for index, color in enumerate(COLORS):
         card.patches.append(
@@ -609,45 +584,85 @@ def render_figures(patterns, latitudes, longitudes, start: date, end: date, runs
                 linewidth=0.4,
             )
         )
-    card.text(swatch_left, 0.848, "Below average", fontproperties=bold, fontsize=13, color=BELOW, ha="left", va="center")
-    card.text(swatch_right, 0.848, "Above average", fontproperties=bold, fontsize=13, color=ABOVE, ha="right", va="center")
-    panels(card, 0.82)
-    note = textwrap.fill(source_line(start, end, runs), 110)
-    card.text(0.06, 0.035, note, fontproperties=regular, fontsize=9, color="#5c656e", ha="left", va="bottom")
+    card.text(swatch_left, 0.848, "Below average", fontproperties=bold, fontsize=15, color=BELOW, ha="left", va="center")
+    card.text(swatch_right, 0.848, "Above average", fontproperties=bold, fontsize=15, color=ABOVE, ha="right", va="center")
+    row_h = 2.65 / 12.0
+    gap = 0.14 / 12.0
+    top = 0.812
+    for index, pattern in enumerate(patterns):
+        bottom = top - row_h
+        draw(card, [0.22, bottom, 0.52, row_h * 0.96], pattern["mean"])
+        rank = LIKELIHOOD[index] if index < len(LIKELIHOOD) else ""
+        card.text(0.045, bottom + row_h * 0.78, f"Scenario {index + 1}", fontproperties=bold, fontsize=21, color="#171717", ha="left", va="center")
+        card.text(0.045, bottom + row_h * 0.58, f"{pattern['percent']}%", fontproperties=bold, fontsize=40, color="#3c3c3c", ha="left", va="center")
+        card.text(0.045, bottom + row_h * 0.40, rank, fontproperties=light, fontsize=15, color="#5c656e", ha="left", va="center")
+        card.text(
+            0.745,
+            bottom + row_h * 0.50,
+            textwrap.fill(descriptions[index], 19),
+            fontproperties=bold,
+            fontsize=16.5,
+            color="#3c3c3c",
+            ha="left",
+            va="center",
+            linespacing=1.3,
+        )
+        top = bottom - gap
+    note = textwrap.fill(source_line(start, end, runs), 78)
+    card.text(0.06, 0.018, note, fontproperties=regular, fontsize=11, color="#5c656e", ha="left", va="bottom")
     logo = plt.imread(ROOT / "assets" / "brand" / "bnw-brick-black.png")
-    logo_axis = card.add_axes([0.78, 0.012, 0.16, 0.055])
+    logo_axis = card.add_axes([0.76, 0.014, 0.20, 0.072])
     logo_axis.imshow(logo)
     logo_axis.axis("off")
     card_path = work / "card.png"
     card.savefig(card_path, dpi=200, facecolor="white")
     plt.close(card)
-    return page_path, card_path, descriptions
+    return card_path, descriptions
 
 
 def swatch_html() -> str:
     return "".join(f'<i style="background:{color}"></i>' for color in COLORS)
 
 
-def render_page(start: date, end: date, runs: list[date], descriptions: list[str], stamp: str) -> str:
+def _scenario_rows(scenarios: list[dict], stamp: str) -> str:
+    rows = []
+    for index, item in enumerate(scenarios, start=1):
+        percent = int(item["percent"])
+        description = str(item["description"])
+        rank = LIKELIHOOD[index - 1] if index - 1 < len(LIKELIHOOD) else ""
+        src = f"/snow-forecast-monthly/scenario-{index}.png?v={stamp}"
+        alt = html.escape(f"Scenario {index}, {percent} percent. {description}", quote=True)
+        rows.append(
+            '<article class="scenario">'
+            '<div class="scenario-copy">'
+            f'<p class="scenario-name">Scenario {index}</p>'
+            f'<p class="scenario-pct">{percent}%</p>'
+            f'<p class="scenario-rank">{html.escape(rank)}</p>'
+            "</div>"
+            f'<img src="{src}" alt="{alt}">'
+            f'<p class="scenario-blurb">{html.escape(description)}</p>'
+            "</article>"
+        )
+    return "\n".join(rows)
+
+
+def render_page(start: date, end: date, runs: list[date], scenarios: list[dict], stamp: str) -> str:
     from lib.c3s_globes import _seo, _site_nav
 
     template = (ROOT / "lib" / "snow_scenarios_page.html").read_text(encoding="utf-8")
     span = ap_range(start, end)
     source = source_line(start, end, runs)
-    sentences = " ".join(descriptions)
-    alt = f"{TITLE} from {span}. {sentences}"
     filename = f"monthly-snowfall-scenarios-{start.isoformat()}.png"
     return (
         template.replace("__TITLE__", TITLE)
         .replace("__SEO__", _seo(PAGE_PATH, TITLE))
         .replace("__NAV__", _site_nav(PAGE_PATH))
-        .replace("__SPAN__", span)
+        .replace("__SPAN__", html.escape(span))
         .replace("__SWATCHES__", swatch_html())
         .replace("__CARD__", f"/snow-forecast-monthly/card.png?v={stamp}")
         .replace("__FILENAME__", filename)
-        .replace("__MAP__", f"/snow-forecast-monthly/map.png?v={stamp}")
-        .replace("__ALT__", alt.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;"))
-        .replace("__SOURCE__", source.replace("&", "&amp;").replace("<", "&lt;"))
+        .replace("__ROWS__", _scenario_rows(scenarios, stamp))
+        .replace("__SOURCE__", html.escape(source))
     )
 
 
@@ -683,7 +698,7 @@ def build(now: datetime, work: Path) -> int:
     if newest is None:
         raise RuntimeError("No published extended-range run covers the next month.")
     state = _state(work)
-    stamp = f"{start.isoformat()}-{end.isoformat()}-{newest.isoformat()}"
+    stamp = f"{start.isoformat()}-{end.isoformat()}-{newest.isoformat()}-v{LAYOUT_REV}"
     if state.get("stamp") == stamp:
         log(f"Already built {stamp}")
         return 0
@@ -720,8 +735,12 @@ def build(now: datetime, work: Path) -> int:
     patterns = cluster_patterns(anomalies, latitudes, longitudes)
     for index, pattern in enumerate(patterns, start=1):
         log(f"Scenario {index}: {pattern['percent']}% ({pattern['count']} members)")
-    _map, _card, descriptions = render_figures(patterns, latitudes, longitudes, start, end, pooled, work)
-    html = render_page(start, end, pooled, descriptions, stamp)
+    _card, descriptions = render_figures(patterns, latitudes, longitudes, start, end, pooled, work)
+    scenarios = [
+        {"percent": int(pattern["percent"]), "description": sentence}
+        for pattern, sentence in zip(patterns, descriptions)
+    ]
+    html = render_page(start, end, pooled, scenarios, stamp)
     (work / "index.html").write_text(html, encoding="utf-8")
     (work / "state.json").write_text(
         json.dumps(
