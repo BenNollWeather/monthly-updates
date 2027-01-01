@@ -36,7 +36,7 @@ from lib.c3s_globes import _seo, _site_nav  # noqa: E402
 
 PAGE_PATH = "/climate/oceans-subsurface"
 TITLE = "Subsurface"
-LAYOUT_REV = 1
+LAYOUT_REV = 2
 START_YEAR = 1993
 CLIM_START = 1993
 CLIM_END = 2025
@@ -138,7 +138,13 @@ def date_from_mmdd(year: int, code: int) -> date:
 
 
 def anomaly_levels() -> np.ndarray:
-    return np.arange(-5.0, 15.5, 0.5)
+    """0.125°C bands from −5 to +15.
+
+    Half-degree bands left long flat stretches in the painted field. The
+    source grid is already 0.125°, and this matches that spacing.
+    """
+    count = int(round((15.0 - (-5.0)) / 0.125)) + 1
+    return np.linspace(-5.0, 15.0, count)
 
 
 def temperature_levels() -> np.ndarray:
