@@ -164,6 +164,13 @@ class PageTests(unittest.TestCase):
         self.assertLess(html.index(">Anomaly</button>"), html.index(">Comparison</button>"))
         self.assertLess(html.index(">Comparison</button>"), html.index(">Temperature</button>"))
         self.assertLess(html.index(">Temperature</button>"), html.index(">El Niño stripes</button>"))
+        self.assertNotIn("One stripe per year", html)
+        self.assertIn("margin-bottom: 24px", html)
+        self.assertIn('imageSmoothingQuality = "high"', html)
+        self.assertIn('strokeStyle = "#ffffff"', html)
+        self.assertIn("measureText(label)", html)
+        self.assertIn("fillText(cardDate(), card.width - pad, dateY)", html)
+        self.assertIn("cardMode", html)
 
 
 if __name__ == "__main__":

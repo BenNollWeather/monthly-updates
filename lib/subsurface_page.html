@@ -59,7 +59,7 @@
     .controls label, .video-row label { display: grid; gap: 4px; font-size: 14px; font-weight: 700; color: var(--muted); }
     .controls input, .controls select, .video-row input { font: inherit; font-weight: 600; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-height: 44px; }
     .map-card { margin-top: 18px; }
-    .scale-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+    .scale-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-bottom: 24px; }
     .hint { margin: 0; color: var(--muted); font-size: 16px; max-width: 640px; }
     .download, .video-row button { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 18px; font-weight: 700; border-radius: 999px; padding: 12px 18px; min-height: 44px; cursor: pointer; }
     .download:hover, .download:focus-visible, .video-row button:hover, .video-row button:focus-visible { border-color: var(--ink); }
@@ -159,11 +159,12 @@
   <script>
   const LAYOUT = __LAYOUT__;
   const MONTHS = ["", "Jan.", "Feb.", "March", "April", "May", "June", "July", "Aug.", "Sept.", "Oct.", "Nov.", "Dec."];
-  const plot = document.getElementById("plot");
-  const ctx = plot.getContext("2d", { willReadFrequently: true });
+  let plot = document.getElementById("plot");
+  let ctx = plot.getContext("2d", { willReadFrequently: true });
   const controls = document.getElementById("controls");
   const dek = document.getElementById("dek");
   const hint = document.getElementById("hint");
+  let cardMode = false;
   let INDEX = null;
   let view = "single";
   let drawToken = 0;
@@ -300,37 +301,116 @@
     return hot;
   }
 
+  function axisFraction(axis, value) {
+    const last = axis.length - 1;
+    if (last <= 0) return 0;
+    if (value <= axis[0]) return 0;
+    if (value >= axis[last]) return last;
+    let low = 0;
+    let high = last;
+    while (low < high - 1) {
+      const mid = (low + high) >> 1;
+      if (axis[mid] <= value) low = mid;
+      else high = mid;
+    }
+    const span = axis[high] - axis[low];
+    return span ? low + (value - axis[low]) / span : low;
+  }
+
+  function colorLut(colors, missing) {
+    const lut = new Uint8ClampedArray((colors.length + 1) * 3);
+    const blank = hexRgb(missing);
+    lut[0] = blank[0];
+    lut[1] = blank[1];
+    lut[2] = blank[2];
+    colors.forEach(function (hex, index) {
+      const color = hexRgb(hex);
+      const offset = (index + 1) * 3;
+      lut[offset] = color[0];
+      lut[offset + 1] = color[1];
+      lut[offset + 2] = color[2];
+    });
+    return lut;
+  }
+
+  function writeSmooth(data, width, height, grid, xFrac, yFrac, lut, xIsDepth) {
+    const nlon = INDEX.longitude.length;
+    const ndepth = INDEX.depth.length;
+    const lonLimit = Math.max(nlon - 2, 0);
+    const depthLimit = Math.max(ndepth - 2, 0);
+    for (let y = 0; y < height; y++) {
+      const yf = yFrac[y];
+      for (let x = 0; x < width; x++) {
+        const xf = xFrac[x];
+        const lonF = xIsDepth ? yf : xf;
+        const depF = xIsDepth ? xf : yf;
+        let lon0 = lonF | 0;
+        let dep0 = depF | 0;
+        if (lon0 > lonLimit) lon0 = lonLimit;
+        if (lon0 < 0) lon0 = 0;
+        if (dep0 > depthLimit) dep0 = depthLimit;
+        if (dep0 < 0) dep0 = 0;
+        const lon1 = Math.min(lon0 + 1, nlon - 1);
+        const dep1 = Math.min(dep0 + 1, ndepth - 1);
+        const tx = lon1 === lon0 ? 0 : lonF - lon0;
+        const ty = dep1 === dep0 ? 0 : depF - dep0;
+        const row0 = dep0 * nlon;
+        const row1 = dep1 * nlon;
+        const v00 = grid ? grid[row0 + lon0] : 0;
+        const v10 = grid ? grid[row0 + lon1] : 0;
+        const v01 = grid ? grid[row1 + lon0] : 0;
+        const v11 = grid ? grid[row1 + lon1] : 0;
+        const nearLon = tx < 0.5 ? lon0 : lon1;
+        const nearDep = ty < 0.5 ? dep0 : dep1;
+        const nearest = grid ? grid[nearDep * nlon + nearLon] : 0;
+        const offset = (y * width + x) * 4;
+        if (!nearest) {
+          data[offset] = lut[0];
+          data[offset + 1] = lut[1];
+          data[offset + 2] = lut[2];
+          data[offset + 3] = 255;
+          continue;
+        }
+        const c00 = (v00 || nearest) * 3;
+        const c10 = (v10 || nearest) * 3;
+        const c01 = (v01 || nearest) * 3;
+        const c11 = (v11 || nearest) * 3;
+        const w00 = (1 - tx) * (1 - ty);
+        const w10 = tx * (1 - ty);
+        const w01 = (1 - tx) * ty;
+        const w11 = tx * ty;
+        data[offset] = lut[c00] * w00 + lut[c10] * w10 + lut[c01] * w01 + lut[c11] * w11;
+        data[offset + 1] = lut[c00 + 1] * w00 + lut[c10 + 1] * w10 + lut[c01 + 1] * w01 + lut[c11 + 1] * w11;
+        data[offset + 2] = lut[c00 + 2] * w00 + lut[c10 + 2] * w10 + lut[c01 + 2] * w01 + lut[c11 + 2] * w11;
+        data[offset + 3] = 255;
+      }
+    }
+  }
+
   function paintSection(grid, box, lon0, lon1, missing) {
     const width = Math.max(2, Math.round(box.w));
     const height = Math.max(2, Math.round(box.h));
-    const image = ctx.createImageData(width, height);
     const depth = INDEX.depth;
     const longitude = INDEX.longitude;
     const colors = view === "actual" && box.kind === "temperature" ? LAYOUT.temperatureColors : LAYOUT.anomalyColors;
-    const rgb = colors.map(hexRgb);
-    const blank = hexRgb(missing);
-    const lonIndex = new Int16Array(width);
-    const depthIndex = new Int16Array(height);
-    for (let x = 0; x < width; x++) lonIndex[x] = nearest(longitude, lon0 + ((x + 0.5) / width) * (lon1 - lon0));
-    for (let y = 0; y < height; y++) depthIndex[y] = nearest(depth, depth[0] + ((y + 0.5) / height) * (depth[depth.length - 1] - depth[0]));
-    const nlon = longitude.length;
-    for (let y = 0; y < height; y++) {
-      const row = depthIndex[y] * nlon;
-      for (let x = 0; x < width; x++) {
-        const value = grid ? grid[row + lonIndex[x]] : 0;
-        const color = !value ? blank : rgb[value - 1];
-        const offset = (y * width + x) * 4;
-        image.data[offset] = color[0];
-        image.data[offset + 1] = color[1];
-        image.data[offset + 2] = color[2];
-        image.data[offset + 3] = 255;
-      }
-    }
+    const lut = colorLut(colors, missing);
+    const xFrac = new Float32Array(width);
+    const yFrac = new Float32Array(height);
+    const lonSpan = lon1 - lon0;
+    const depthSpan = depth[depth.length - 1] - depth[0];
+    for (let x = 0; x < width; x++) xFrac[x] = axisFraction(longitude, lon0 + ((x + 0.5) / width) * lonSpan);
+    for (let y = 0; y < height; y++) yFrac[y] = axisFraction(depth, depth[0] + ((y + 0.5) / height) * depthSpan);
+    const image = ctx.createImageData(width, height);
+    writeSmooth(image.data, width, height, grid, xFrac, yFrac, lut, false);
     const plate = document.createElement("canvas");
     plate.width = width;
     plate.height = height;
     plate.getContext("2d").putImageData(image, 0, 0);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     ctx.drawImage(plate, box.x, box.y, box.w, box.h);
+    ctx.restore();
   }
 
   function clipRing(points) {
@@ -469,14 +549,45 @@
     ctx.lineTo(box.x + box.w - cap, barY + barH);
     ctx.fill();
     ctx.fillStyle = spec.ink || "#000";
-    ctx.font = "700 " + Math.round(pt(spec.pt || 28)) + "px Libre Franklin, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
-    spec.ticks.forEach(function (tick, index) {
-      const x = box.x + cap + ((tick - min) / (max - min)) * inner;
+    const labels = spec.ticks.map(function (tick, index) {
       let label = spec.signed && tick > 0 ? "+" + tick : String(tick);
       if (index === spec.ticks.length - 1) label += "°C";
-      ctx.fillText(label, x, barY - 2);
+      return label;
+    });
+    let size = Math.round(pt(spec.pt || 28));
+    let centers = [];
+    const minGap = 10;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      ctx.font = "700 " + size + "px Libre Franklin, sans-serif";
+      const widths = labels.map(function (label) { return ctx.measureText(label).width; });
+      centers = labels.map(function (label, index) {
+        const half = widths[index] / 2;
+        const tick = spec.ticks[index];
+        let x = box.x + cap + ((tick - min) / (max - min || 1)) * inner;
+        if (index === 0) x = box.x + 4 + half;
+        else if (index === labels.length - 1) x = box.x + box.w - 4 - half;
+        const limitL = box.x + half + 2;
+        const limitR = box.x + box.w - half - 2;
+        if (limitL > limitR) x = box.x + box.w / 2;
+        else {
+          if (x < limitL) x = limitL;
+          if (x > limitR) x = limitR;
+        }
+        return x;
+      });
+      let crowded = false;
+      for (let index = 1; index < centers.length; index++) {
+        const previousRight = centers[index - 1] + widths[index - 1] / 2;
+        const nextLeft = centers[index] - widths[index] / 2;
+        if (nextLeft < previousRight + minGap) crowded = true;
+      }
+      if (!crowded || size <= 18) break;
+      size -= 2;
+    }
+    labels.forEach(function (label, index) {
+      ctx.fillText(label, centers[index], barY - 2);
     });
   }
 
@@ -500,7 +611,7 @@
       plot.height = height;
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = "#000";
+    ctx.fillStyle = cardMode ? "#ffffff" : "#000000";
     ctx.fillRect(0, 0, width, height);
   }
 
@@ -510,10 +621,12 @@
     await drawFace(spec.face, plot.width, plot.height);
     const grid = await loadPlane(iso, "anomaly");
     paintSection(grid, figureBox(spec.section, plot.width, plot.height), spec.lon[0], spec.lon[1], LAYOUT.missingSection);
-    outlined("Subsurface temperature anomalies on " + apDate(iso, false), spec.date.x * plot.width, (1 - spec.date.y) * plot.height, spec.date);
+    if (!cardMode) outlined("Subsurface temperature anomalies on " + apDate(iso, false), spec.date.x * plot.width, (1 - spec.date.y) * plot.height, spec.date);
     drawColorbar(spec.colorbar, LAYOUT.anomalyColors);
-    dek.textContent = "Subsurface temperature anomalies for " + apDate(iso);
-    plot.setAttribute("aria-label", dek.textContent);
+    if (!cardMode) {
+      dek.textContent = "Subsurface temperature anomalies for " + apDate(iso);
+      plot.setAttribute("aria-label", dek.textContent);
+    }
   }
 
   async function drawCompare(topIso, bottomIso) {
@@ -526,16 +639,27 @@
     const bottomBox = figureBox(spec.bottom, plot.width, plot.height);
     paintSection(topGrid, topBox, spec.lon[0], spec.lon[1], LAYOUT.missingSection);
     paintSection(bottomGrid, bottomBox, spec.lon[0], spec.lon[1], LAYOUT.missingSection);
-    ctx.fillStyle = spec.year.color;
-    ctx.font = "700 " + Math.round(pt(spec.year.pt)) + "px Libre Franklin, sans-serif";
+    const yearSize = Math.round(pt(spec.year.pt));
+    ctx.font = "700 " + yearSize + "px Libre Franklin, sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillText(topIso.slice(0, 4), topBox.x + spec.year.x * topBox.w, topBox.y + (1 - spec.year.y) * topBox.h);
-    ctx.fillText(bottomIso.slice(0, 4), bottomBox.x + spec.year.x * bottomBox.w, bottomBox.y + (1 - spec.year.y) * bottomBox.h);
-    outlined("Subsurface temperature anomalies on " + apDate(bottomIso, false), spec.date.x * plot.width, (1 - spec.date.y) * plot.height, spec.date);
+    ctx.lineWidth = Math.max(6, yearSize * 0.14);
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#ffffff";
+    ctx.fillStyle = spec.year.color;
+    [topIso.slice(0, 4), bottomIso.slice(0, 4)].forEach(function (year, index) {
+      const panel = index ? bottomBox : topBox;
+      const x = panel.x + spec.year.x * panel.w;
+      const y = panel.y + (1 - spec.year.y) * panel.h;
+      ctx.strokeText(year, x, y);
+      ctx.fillText(year, x, y);
+    });
+    if (!cardMode) outlined("Subsurface temperature anomalies on " + apDate(bottomIso, false), spec.date.x * plot.width, (1 - spec.date.y) * plot.height, spec.date);
     drawColorbar(spec.colorbar, LAYOUT.anomalyColors);
-    dek.textContent = apDate(topIso) + " and " + apDate(bottomIso);
-    plot.setAttribute("aria-label", "Subsurface anomalies on " + dek.textContent);
+    if (!cardMode) {
+      dek.textContent = apDate(topIso) + " and " + apDate(bottomIso);
+      plot.setAttribute("aria-label", "Subsurface anomalies on " + dek.textContent);
+    }
   }
 
   function marker(x, y, color) {
@@ -586,22 +710,25 @@
     bottom.kind = "temperature";
     paintSection(anomaly, top, spec.lon[0], spec.lon[1], LAYOUT.missingActual);
     paintSection(temperature, bottom, spec.lon[0], spec.lon[1], LAYOUT.missingActual);
-    ctx.fillStyle = "#fff";
+    const labelInk = cardMode ? "#171717" : "#ffffff";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.font = "700 " + Math.round(pt(spec.title.pt)) + "px Libre Franklin, sans-serif";
-    ctx.fillText("Equatorial Pacific subsurface temperatures", spec.title.x * plot.width, (1 - spec.title.y) * plot.height);
-    ctx.fillStyle = spec.date.color;
-    ctx.font = "600 " + Math.round(pt(spec.date.pt)) + "px Libre Franklin, sans-serif";
-    ctx.fillText(apDate(iso), spec.date.x * plot.width, (1 - spec.date.y) * plot.height);
+    if (!cardMode) {
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "700 " + Math.round(pt(spec.title.pt)) + "px Libre Franklin, sans-serif";
+      ctx.fillText("Equatorial Pacific subsurface temperatures", spec.title.x * plot.width, (1 - spec.title.y) * plot.height);
+      ctx.fillStyle = spec.date.color;
+      ctx.font = "600 " + Math.round(pt(spec.date.pt)) + "px Libre Franklin, sans-serif";
+      ctx.fillText(apDate(iso), spec.date.x * plot.width, (1 - spec.date.y) * plot.height);
+    }
     ctx.font = "600 " + Math.round(pt(spec.anomalyLabel.pt)) + "px Libre Franklin, sans-serif";
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = labelInk;
     ctx.fillText("Temperature anomalies", spec.left * plot.width, (1 - spec.anomalyLabel.y) * plot.height);
     ctx.fillText("Actual temperatures", spec.left * plot.width, (1 - spec.temperatureLabel.y) * plot.height);
-    drawColorbar(Object.assign({ ink: "#fff", pt: spec.barPt }, spec.anomalyBar), LAYOUT.anomalyColors);
-    drawColorbar(Object.assign({ ink: "#fff", pt: spec.barPt }, spec.temperatureBar), LAYOUT.temperatureColors);
+    drawColorbar(Object.assign({ ink: labelInk, pt: spec.barPt }, spec.anomalyBar), LAYOUT.anomalyColors);
+    drawColorbar(Object.assign({ ink: labelInk, pt: spec.barPt }, spec.temperatureBar), LAYOUT.temperatureColors);
     ctx.font = "600 " + Math.round(pt(spec.tickPt)) + "px Libre Franklin, sans-serif";
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = labelInk;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     [0, 150, 300].forEach(function (meters) {
@@ -623,7 +750,7 @@
       const point = cellPoint(top, hot.ad, hot.al, spec.lon[0], spec.lon[1]);
       marker(point[0], point[1], "#ffee00");
       marker(spec.left * plot.width + 0.016 * plot.width, (1 - spec.footerAnomaly) * plot.height, "#ffee00");
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = labelInk;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.font = "600 " + Math.round(pt(spec.footerPt)) + "px Libre Franklin, sans-serif";
@@ -634,14 +761,16 @@
       const point = cellPoint(bottom, hot.td, hot.tl, spec.lon[0], spec.lon[1]);
       marker(point[0], point[1], "#39ff14");
       marker((spec.left + 0.016) * plot.width, (1 - spec.footerTemperature) * plot.height, "#39ff14");
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = labelInk;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.font = "600 " + Math.round(pt(spec.footerPt)) + "px Libre Franklin, sans-serif";
       ctx.fillText("Warmest water: " + (hot.tv / 10).toFixed(1) + "°C at " + lonText(INDEX.longitude[hot.tl]), (spec.left + 0.05) * plot.width, (1 - spec.footerTemperature) * plot.height);
     }
-    dek.textContent = "Subsurface temperatures for " + apDate(iso);
-    plot.setAttribute("aria-label", dek.textContent);
+    if (!cardMode) {
+      dek.textContent = "Subsurface temperatures for " + apDate(iso);
+      plot.setAttribute("aria-label", dek.textContent);
+    }
   }
 
   async function stripeGrid(iso) {
@@ -659,46 +788,41 @@
     resize(spec.canvas[0], spec.canvas[1]);
     const frames = await stripeGrid(iso);
     const count = Math.max(frames.length, 1);
-    const stripeW = plot.width / count;
-    const colors = LAYOUT.anomalyColors.map(hexRgb);
-    const blank = hexRgb(LAYOUT.missingStripe);
-    const nlon = INDEX.longitude.length;
-    const ndepth = INDEX.depth.length;
+    const depth = INDEX.depth;
+    const longitude = INDEX.longitude;
+    const lut = colorLut(LAYOUT.anomalyColors, LAYOUT.missingStripe);
+    const yFrac = new Float32Array(plot.height);
+    const lonSpan = longitude[longitude.length - 1] - longitude[0];
+    const depthSpan = depth[depth.length - 1] - depth[0];
+    for (let y = 0; y < plot.height; y++) yFrac[y] = axisFraction(longitude, longitude[0] + ((y + 0.5) / plot.height) * lonSpan);
+    const labels = [];
     frames.forEach(function (grid, index) {
-      const imageW = Math.max(ndepth, 2);
-      const image = ctx.createImageData(imageW, plot.height);
-      for (let y = 0; y < plot.height; y++) {
-        const lonIndex = Math.min(nlon - 1, Math.floor((y / plot.height) * nlon));
-        for (let x = 0; x < imageW; x++) {
-          const depthIndex = Math.min(ndepth - 1, Math.floor((x / imageW) * ndepth));
-          const value = grid ? grid[depthIndex * nlon + lonIndex] : 0;
-          const color = !value ? blank : colors[value - 1];
-          const offset = (y * imageW + x) * 4;
-          image.data[offset] = color[0];
-          image.data[offset + 1] = color[1];
-          image.data[offset + 2] = color[2];
-          image.data[offset + 3] = 255;
-        }
-      }
-      const plate = document.createElement("canvas");
-      plate.width = imageW;
-      plate.height = plot.height;
-      plate.getContext("2d").putImageData(image, 0, 0);
-      ctx.drawImage(plate, index * stripeW, 0, stripeW + 0.5, plot.height);
-      const label = "'" + String(INDEX.years[index].year % 100).padStart(2, "0");
-      const size = Math.max(12, Math.min(42, stripeW * 0.42));
+      const x0 = Math.round(index * plot.width / count);
+      const x1 = Math.round((index + 1) * plot.width / count);
+      const width = Math.max(1, x1 - x0);
+      const xFrac = new Float32Array(width);
+      for (let x = 0; x < width; x++) xFrac[x] = axisFraction(depth, depth[0] + ((x + 0.5) / width) * depthSpan);
+      const image = ctx.createImageData(width, plot.height);
+      writeSmooth(image.data, width, plot.height, grid, xFrac, yFrac, lut, true);
+      ctx.putImageData(image, x0, 0);
+      labels.push({ text: "'" + String(INDEX.years[index].year % 100).padStart(2, "0"), x: (x0 + x1) / 2, width: width });
+    });
+    labels.forEach(function (item) {
+      const size = Math.max(12, Math.min(42, item.width * 0.42));
       ctx.font = "700 " + Math.round(size) + "px Libre Franklin, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
       ctx.lineWidth = Math.max(2, size * 0.14);
       ctx.lineJoin = "round";
       ctx.strokeStyle = "#fff";
-      ctx.strokeText(label, index * stripeW + stripeW / 2, spec.labelY * plot.height);
+      ctx.strokeText(item.text, item.x, spec.labelY * plot.height);
       ctx.fillStyle = "#000";
-      ctx.fillText(label, index * stripeW + stripeW / 2, spec.labelY * plot.height);
+      ctx.fillText(item.text, item.x, spec.labelY * plot.height);
     });
-    dek.textContent = apDate(iso, false) + ", each year from " + INDEX.years[0].year + " through " + INDEX.years[INDEX.years.length - 1].year;
-    plot.setAttribute("aria-label", "El Niño stripes for " + dek.textContent);
+    if (!cardMode) {
+      dek.textContent = apDate(iso, false) + ", each year from " + INDEX.years[0].year + " through " + INDEX.years[INDEX.years.length - 1].year;
+      plot.setAttribute("aria-label", "El Niño stripes for " + dek.textContent);
+    }
   }
 
   function selectedIso() {
@@ -711,7 +835,7 @@
     return document.getElementById("date-main").value;
   }
 
-  async function drawCurrent() {
+  async function drawCurrentNow() {
     const token = ++drawToken;
     hint.textContent = "Drawing…";
     try {
@@ -720,15 +844,24 @@
       else if (view === "actual") await drawActual(document.getElementById("date-main").value);
       else await drawStripes(selectedIso());
       if (token !== drawToken) return;
-      hint.textContent = view === "stripes"
-        ? "One stripe per year. A gray stripe is a missing day."
-        : "5°S–5°N mean, 120°E–80°W, surface to about 300 m.";
+      hint.textContent = "5°S–5°N mean, 120°E–80°W, surface to about 300 m.";
       document.body.dataset.ready = "1";
     } catch (error) {
       if (token !== drawToken) return;
       hint.textContent = error.message || "The graphic could not be drawn.";
       document.body.dataset.ready = "error";
     }
+  }
+
+  let drawTail = Promise.resolve();
+  function exclusive(task) {
+    const run = drawTail.then(task, task);
+    drawTail = run.then(function () {}, function () {});
+    return run;
+  }
+
+  function drawCurrent() {
+    return exclusive(function () { return drawCurrentNow(); });
   }
 
   function dateInput(id, value) {
@@ -808,14 +941,15 @@
     return "subsurface-anomaly-" + document.getElementById("date-main").value;
   }
 
-  function wrap(text, font, width) {
-    ctx.font = font;
+  function wrap(text, font, width, measure) {
+    const pen = measure || ctx;
+    pen.font = font;
     const words = text.split(" ");
     const lines = [];
     let line = "";
     words.forEach(function (word) {
       const next = line ? line + " " + word : word;
-      if (ctx.measureText(next).width > width && line) {
+      if (pen.measureText(next).width > width && line) {
         lines.push(line);
         line = word;
       } else line = next;
@@ -824,45 +958,89 @@
     return lines;
   }
 
-  async function downloadCard() {
-    await document.fonts.load("700 64px Libre Franklin");
-    const pad = 80;
-    const card = document.createElement("canvas");
-    const cardCtx = card.getContext("2d");
-    const source = "Copernicus Marine Service ARMOR3D. Latitude-weighted mean from 5°S to 5°N, 120°E to 80°W, surface to 305 m. Anomalies use the 1993–2025 average for that day.";
-    const logoW = logo.complete && logo.naturalWidth ? Math.round(78 * logo.naturalWidth / logo.naturalHeight) : 180;
-    card.width = plot.width + pad * 2;
-    cardCtx.font = "400 28px Libre Franklin, sans-serif";
-    const lines = wrap(source, "400 28px Libre Franklin, sans-serif", card.width - pad * 2 - logoW - 36);
-    const plotTop = pad + 78 + 48;
-    card.height = plotTop + Math.round(plot.height * (card.width - pad * 2) / plot.width) + 48 + Math.max(lines.length * 40, 78) + pad;
-    cardCtx.fillStyle = "#ffffff";
-    cardCtx.fillRect(0, 0, card.width, card.height);
-    cardCtx.fillStyle = "#171717";
-    cardCtx.font = "700 64px Libre Franklin, sans-serif";
-    cardCtx.textBaseline = "top";
-    cardCtx.fillText(cardTitle(), pad, pad);
-    cardCtx.fillStyle = "#5c656e";
-    cardCtx.font = "600 36px Libre Franklin, sans-serif";
-    cardCtx.fillText(cardDate(), pad, pad + 78);
-    const plotW = card.width - pad * 2;
-    const plotH = Math.round(plot.height * plotW / plot.width);
-    cardCtx.drawImage(plot, pad, plotTop, plotW, plotH);
-    cardCtx.fillStyle = "#5c656e";
-    cardCtx.font = "400 28px Libre Franklin, sans-serif";
-    lines.forEach(function (line, index) { cardCtx.fillText(line, pad, plotTop + plotH + 48 + index * 40); });
-    if (logo.complete && logo.naturalWidth) {
-      cardCtx.save();
-      cardCtx.globalAlpha = 0.72;
-      cardCtx.drawImage(logo, card.width - pad - logoW, plotTop + plotH + 48, logoW, 78);
-      cardCtx.restore();
+  async function withCardCanvas(draw) {
+    const pagePlot = plot;
+    const pageCtx = ctx;
+    const off = document.createElement("canvas");
+    plot = off;
+    ctx = off.getContext("2d", { willReadFrequently: true });
+    cardMode = true;
+    try {
+      await draw();
+      return off;
+    } finally {
+      plot = pagePlot;
+      ctx = pageCtx;
+      cardMode = false;
     }
-    const blob = await new Promise(function (resolve) { card.toBlob(resolve, "image/png"); });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = fileSlug() + ".png";
-    link.click();
-    setTimeout(function () { URL.revokeObjectURL(link.href); }, 4000);
+  }
+
+  async function downloadCard() {
+    try {
+      await document.fonts.load("700 44px Libre Franklin");
+      await document.fonts.load("700 56px Libre Franklin");
+      const graphic = await withCardCanvas(async function () {
+        if (view === "single") await drawSingle(document.getElementById("date-main").value);
+        else if (view === "compare") await drawCompare(document.getElementById("date-top").value, document.getElementById("date-bottom").value);
+        else if (view === "actual") await drawActual(document.getElementById("date-main").value);
+        else await drawStripes(selectedIso());
+      });
+      const pad = 80;
+      const card = document.createElement("canvas");
+      const cardCtx = card.getContext("2d");
+      const source = "Copernicus Marine Service ARMOR3D. Latitude-weighted mean from 5°S to 5°N, 120°E to 80°W, surface to 305 m. Anomalies use the 1993–2025 average for that day.";
+      const logoW = logo.complete && logo.naturalWidth ? Math.round(78 * logo.naturalWidth / logo.naturalHeight) : 180;
+      card.width = graphic.width + pad * 2;
+      const titleSize = 44;
+      const dateSize = 56;
+      const titleFont = "700 " + titleSize + "px Libre Franklin, sans-serif";
+      const dateFont = "700 " + dateSize + "px Libre Franklin, sans-serif";
+      cardCtx.font = dateFont;
+      const dateW = Math.ceil(cardCtx.measureText(cardDate()).width);
+      const titleMax = Math.max(280, card.width - pad * 2 - dateW - 48);
+      const titleLines = wrap(cardTitle(), titleFont, titleMax, cardCtx);
+      const titleLineH = Math.round(titleSize * 1.2);
+      const dateLineH = Math.round(dateSize * 1.2);
+      const headerH = Math.max(titleLines.length * titleLineH, dateLineH);
+      const sourceFont = "400 28px Libre Franklin, sans-serif";
+      const lines = wrap(source, sourceFont, card.width - pad * 2 - logoW - 36, cardCtx);
+      const plotTop = pad + headerH + 36;
+      const plotW = card.width - pad * 2;
+      const plotH = Math.round(graphic.height * plotW / graphic.width);
+      card.height = plotTop + plotH + 48 + Math.max(lines.length * 40, 78) + pad;
+      cardCtx.fillStyle = "#ffffff";
+      cardCtx.fillRect(0, 0, card.width, card.height);
+      cardCtx.fillStyle = "#171717";
+      cardCtx.textBaseline = "top";
+      cardCtx.textAlign = "left";
+      cardCtx.font = titleFont;
+      titleLines.forEach(function (line, index) {
+        cardCtx.fillText(line, pad, pad + index * titleLineH);
+      });
+      cardCtx.textAlign = "right";
+      cardCtx.font = dateFont;
+      const dateY = pad + Math.max(0, (headerH - dateLineH) / 2);
+      cardCtx.fillText(cardDate(), card.width - pad, dateY);
+      cardCtx.drawImage(graphic, pad, plotTop, plotW, plotH);
+      cardCtx.fillStyle = "#5c656e";
+      cardCtx.textAlign = "left";
+      cardCtx.font = sourceFont;
+      lines.forEach(function (line, index) { cardCtx.fillText(line, pad, plotTop + plotH + 48 + index * 40); });
+      if (logo.complete && logo.naturalWidth) {
+        cardCtx.save();
+        cardCtx.globalAlpha = 0.72;
+        cardCtx.drawImage(logo, card.width - pad - logoW, plotTop + plotH + 48, logoW, 78);
+        cardCtx.restore();
+      }
+      const blob = await new Promise(function (resolve) { card.toBlob(resolve, "image/png"); });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = fileSlug() + ".png";
+      link.click();
+      setTimeout(function () { URL.revokeObjectURL(link.href); }, 4000);
+    } catch (error) {
+      hint.textContent = error.message || "The card could not be downloaded.";
+    }
   }
 
   function eachDay(start, end) {
@@ -1110,8 +1288,8 @@
     showControls();
     drawCurrent();
   });
-  document.getElementById("download").addEventListener("click", downloadCard);
-  document.getElementById("video-go").addEventListener("click", makeVideo);
+  document.getElementById("download").addEventListener("click", function () { exclusive(downloadCard); });
+  document.getElementById("video-go").addEventListener("click", function () { exclusive(makeVideo); });
 
   fetch("/climate/oceans-subsurface/index.json?r=" + LAYOUT.layout).then(function (response) {
     if (!response.ok) throw new Error("The subsurface archive index is not available yet.");
