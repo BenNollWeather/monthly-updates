@@ -538,7 +538,8 @@
     const box = figureBox(spec.box, plot.width, plot.height);
     const min = spec.ticks[0];
     const max = spec.ticks[spec.ticks.length - 1];
-    if (spec.plate) {
+    const contained = !!(spec.plate || spec.contained);
+    if (typeof spec.plate === "string" && spec.plate) {
       ctx.fillStyle = spec.plate;
       ctx.fillRect(box.x, box.y, box.w, box.h);
     }
@@ -557,7 +558,7 @@
       ctx.font = "700 " + size + "px Libre Franklin, sans-serif";
       const widths = labels.map(function (label) { return ctx.measureText(label).width; });
       const textH = Math.ceil(size * 0.88);
-      if (spec.plate) {
+      if (contained) {
         const pad = 6;
         const room = box.h - textH - pad * 3;
         barH = Math.max(12, Math.min(box.h * 0.30, room));
@@ -583,12 +584,12 @@
         }
         return x;
       });
-      let fits = !spec.plate || textTop >= box.y + 3;
+      let fits = !contained || textTop >= box.y + 3;
       for (let index = 0; index < centers.length; index++) {
         const left = centers[index] - widths[index] / 2;
         const right = centers[index] + widths[index] / 2;
         if (left < box.x + 2 || right > box.x + box.w - 2) fits = false;
-        if (index && left < centers[index - 1] + widths[index - 1] / 2 + (spec.plate ? 44 : 14)) fits = false;
+        if (index && left < centers[index - 1] + widths[index - 1] / 2 + (contained ? 44 : 14)) fits = false;
       }
       if (fits || size <= minSize) break;
       size -= 1;
@@ -616,11 +617,18 @@
     ctx.lineTo(box.x + box.w, barY + barH / 2);
     ctx.lineTo(box.x + box.w - cap, barY + barH);
     ctx.fill();
-    ctx.fillStyle = spec.ink || "#000";
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
     ctx.font = "700 " + size + "px Libre Franklin, sans-serif";
+    ctx.lineJoin = "round";
+    ctx.miterLimit = 2;
+    if (spec.stroke) {
+      ctx.lineWidth = Math.max(7, Math.round(size * 0.2));
+      ctx.strokeStyle = spec.stroke;
+    }
+    ctx.fillStyle = spec.ink || "#000";
     labels.forEach(function (label, index) {
+      if (spec.stroke) ctx.strokeText(label, centers[index], barY - 5);
       ctx.fillText(label, centers[index], barY - 5);
     });
   }

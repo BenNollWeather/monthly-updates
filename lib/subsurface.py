@@ -292,8 +292,8 @@ def _top_face(ax: list[float]) -> dict[str, float]:
     }
 
 
-def _legend_plate(panel: list[float]) -> list[float]:
-    """White anomaly plate, wide enough that +15 sits clear of +10."""
+def _legend_box(panel: list[float]) -> list[float]:
+    """Anomaly legend box, wide enough that +15 sits clear of +10."""
     width = 0.46
     height = 0.072
     return [panel[0] + panel[2] - width - 0.016, panel[1] + 0.018, width, height]
@@ -315,7 +315,8 @@ def page_layout() -> dict:
         "ticks": [-5, 0, 5, 10, 15],
         "signed": True,
         "ink": "#000000",
-        "plate": "#ffffff",
+        "stroke": "#ffffff",
+        "contained": True,
     }
     return {
         "layout": LAYOUT_REV,
@@ -340,7 +341,7 @@ def page_layout() -> dict:
                 "color": "#171717",
                 "stroke": "#f4f5f7",
             },
-            "colorbar": {"box": _legend_plate(single_section), **anomaly_bar},
+            "colorbar": {"box": _legend_box(single_section), **anomaly_bar},
         },
         "compare": {
             "canvas": [2000, 1720],
@@ -357,7 +358,7 @@ def page_layout() -> dict:
                 "stroke": "",
             },
             "year": {"x": 0.015, "y": 0.94, "pt": 52, "color": "#000000"},
-            "colorbar": {"box": _legend_plate(compare_lower), **anomaly_bar},
+            "colorbar": {"box": _legend_box(compare_lower), **anomaly_bar},
         },
         "actual": {
             "canvas": [2000, 1700],
