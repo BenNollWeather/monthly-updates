@@ -25,6 +25,7 @@ from lib.subsurface import (
     credentials_present,
     dataset_for_year,
     hot_offset,
+    merge_archive_dates,
     mmdd,
     needs_publish,
     _font,
@@ -35,6 +36,7 @@ from lib.subsurface import (
     render_page,
     temperature_levels,
     temperature_palette,
+    years_to_write,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -136,6 +138,31 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(calls[0], (1993, 12, 26))
         self.assertEqual(len(calls), 2025 - 1993 + 1)
         self.assertTrue(np.allclose(mean, 7.5))
+
+    def test_late_december_days_insert_in_chronological_order(self) -> None:
+        old = [date(1993, 12, 25), date(1994, 1, 1), date(2026, 12, 26)]
+        new = [date(1993, 12, 31), date(1993, 12, 26)]
+        merged = merge_archive_dates(old, new)
+        self.assertEqual(
+            merged,
+            [("old", 0), ("new", 1), ("new", 0), ("old", 1), ("old", 2)],
+        )
+        with self.assertRaises(ValueError):
+            merge_archive_dates(old, [date(2026, 12, 26)])
+
+    def test_a_backfilled_year_is_repacked(self) -> None:
+        days = [date(1993, 12, 25), date(1993, 12, 26), date(2026, 12, 26)]
+        public = {
+            "archiveEnd": "2026-12-26",
+            "layout": LAYOUT_REV,
+            "years": [
+                {"year": 1993, "days": [1225]},
+                {"year": 2026, "days": [1226]},
+            ],
+        }
+        state = {"end": "2026-12-26", "layout": LAYOUT_REV}
+        self.assertFalse(needs_publish(state, public, "2026-12-26"))
+        self.assertEqual(years_to_write(date(2026, 12, 26), state, public, days), [1993])
 
     def test_an_unchanged_archive_is_not_published_again(self) -> None:
         state = {"end": "2026-12-25", "layout": LAYOUT_REV}

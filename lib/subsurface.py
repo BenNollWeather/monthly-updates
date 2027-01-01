@@ -1051,14 +1051,47 @@ def build_index(dataset, end: date, year_days: dict[int, list[int]]) -> dict:
     }
 
 
-def years_to_write(end: date, state: dict, public: dict | None) -> list[int]:
+def merge_archive_dates(old: list[date], new: list[date]) -> list[tuple[str, int]]:
+    """Order of a chronological insert. Existing rows stay in their relative order."""
+    if any(right <= left for left, right in zip(old, old[1:])):
+        raise ValueError("Archive dates are not strictly increasing.")
+    have = set(old)
+    duplicates = sorted(item for item in new if item in have)
+    if duplicates:
+        raise ValueError("These days are already in the archive: " + ", ".join(item.isoformat() for item in duplicates))
+    tagged = [(item, "old", index) for index, item in enumerate(old)]
+    tagged.extend((item, "new", index) for index, item in enumerate(new))
+    tagged.sort(key=lambda row: row[0])
+    if any(tagged[index][0] >= tagged[index + 1][0] for index in range(len(tagged) - 1)):
+        raise ValueError("The merged archive dates are not strictly increasing.")
+    return [(kind, index) for _, kind, index in tagged]
+
+
+def years_behind(public: dict | None, days: list[date]) -> list[int]:
+    """Years whose public day list does not match the archive."""
+    if not days:
+        return []
+    have: dict[int, list[int]] = {}
+    for item in days:
+        have.setdefault(item.year, []).append(mmdd(item))
+    if not public:
+        return sorted(have)
+    public_years = {
+        int(item["year"]): [int(day) for day in item.get("days") or []]
+        for item in public.get("years") or []
+    }
+    return [year for year, codes in sorted(have.items()) if public_years.get(year) != codes]
+
+
+def years_to_write(end: date, state: dict, public: dict | None, days: list[date] | None = None) -> list[int]:
     full = list(range(START_YEAR, end.year + 1))
     if state.get("layout") != LAYOUT_REV or not public or public.get("layout") != LAYOUT_REV:
         return full
+    behind = years_behind(public, days or [])
     previous = state.get("end") or public.get("archiveEnd")
-    if previous == end.isoformat():
-        return []
-    return [end.year]
+    if previous != end.isoformat() and end.year not in behind:
+        behind.append(end.year)
+    return behind
 
 
 def _days_from_public(public: dict | None) -> dict[int, list[int]]:
@@ -1110,10 +1143,10 @@ def publish(work: Path, today: date | None = None) -> int:
         end = days[-1]
         state = read_state(work)
         public = read_public_index()
-        if not needs_publish(state, public, end.isoformat()):
+        selected = years_to_write(end, state, public, days)
+        if not needs_publish(state, public, end.isoformat()) and not selected:
             log(f"Already published {end.isoformat()} layout {LAYOUT_REV}.")
             return 0
-        selected = years_to_write(end, state, public)
         if not selected:
             selected = [end.year]
         known_days = _days_from_public(public)

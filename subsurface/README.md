@@ -21,10 +21,12 @@ New days are appended from Copernicus Marine ARMOR3D when the GitHub secrets
 `COPERNICUSMARINE_SERVICE_USERNAME` and `COPERNICUSMARINE_SERVICE_PASSWORD`
 are set. Until those exist, the scheduled job skips the download, says so in
 the log, and still publishes the page when the public extract is behind the
-archive. February 29 is skipped. Dec. 26 through Dec. 31 were not in the original
-archive, so the first append of one of those days reads its 1993–2025
-baseline from Copernicus. A run appends at most 14 missing days and
-stops when Copernicus has not published the next day.
+archive. February 29 is skipped. Dec. 26 through Dec. 31 of 1993–2025 were missing
+from the original archive. `backfill_late_december.py` stores those days,
+so a later run finds the baseline there and downloads only the new day.
+A run appends at most 14 missing days and stops when Copernicus has not
+published the next day. A year file is repacked when its day list is
+behind the archive, which is how the El Niño stripes gain a backfilled day.
 
 EventBridge rule `monthly-updates-subsurface` starts the workflow at 14:41
 and 21:41 UTC. ARMOR3D near-real-time is the analysis from six days earlier.
