@@ -77,6 +77,12 @@ ANOMALY_STOPS = (
     (0.9625, "#e59ae0"),
     (1.0, "#f6cdf0"),
 )
+# Past the outer stops. The ramp itself ends on these, so an unclipped sample
+# of the extension repeats the end color. These stay off white and off black.
+ANOMALY_UNDER = "#0a1c40"
+ANOMALY_OVER = "#ffadff"
+TEMPERATURE_UNDER = "#021014"
+TEMPERATURE_OVER = "#f4ff8a"
 MONTHS = (
     "",
     "Jan.",
@@ -150,6 +156,15 @@ def _hex_color(rgba: np.ndarray) -> str:
     return f"#{red:02x}{green:02x}{blue:02x}"
 
 
+def _cmap_with_ends(cmap, under: str, over: str):
+    """Give values outside the levels their own colors.
+
+    BoundaryNorm maps those values past the colormap. Without under and over
+    colors, that sample clamps to the first and last stops.
+    """
+    return cmap.with_extremes(under=under, over=over)
+
+
 def _sample_palette(levels: np.ndarray, cmap) -> list[str]:
     from matplotlib import colors
 
@@ -171,6 +186,7 @@ def anomaly_palette() -> list[str]:
         list(ANOMALY_STOPS),
         N=256,
     )
+    cmap = _cmap_with_ends(cmap, ANOMALY_UNDER, ANOMALY_OVER)
     return _sample_palette(anomaly_levels(), cmap)
 
 
@@ -178,7 +194,8 @@ def anomaly_palette() -> list[str]:
 def temperature_palette() -> list[str]:
     import cmocean
 
-    return _sample_palette(temperature_levels(), cmocean.cm.thermal)
+    cmap = _cmap_with_ends(cmocean.cm.thermal, TEMPERATURE_UNDER, TEMPERATURE_OVER)
+    return _sample_palette(temperature_levels(), cmap)
 
 
 def classify(values: np.ndarray, levels: np.ndarray) -> np.ndarray:
@@ -285,8 +302,8 @@ def _top_face(ax: list[float]) -> dict[str, float]:
 
 
 def _legend_plate(panel: list[float]) -> list[float]:
-    """White anomaly plate, tall enough that the labels sit inside it."""
-    width = 0.32
+    """White anomaly plate, wide enough that +15 sits clear of +10."""
+    width = 0.46
     height = 0.072
     return [panel[0] + panel[2] - width - 0.016, panel[1] + 0.018, width, height]
 
@@ -296,7 +313,7 @@ def page_layout() -> dict:
     """Figure boxes for the four in-page graphics. Y grows from the bottom."""
     anomaly = anomaly_palette()
     temperature = temperature_palette()
-    single_section = [0.045, 0.05, 0.910, 0.66]
+    single_section = [0.045, 0.042, 0.910, 0.658]
     single_face = _top_face(single_section)
     compare_bottom = 0.035
     panel_h = 0.325
@@ -320,13 +337,13 @@ def page_layout() -> dict:
         "land": "#d9d9d9",
         "map": {"lon": list(MAP_LON), "lat": list(MAP_LAT)},
         "single": {
-            "canvas": [2000, 1680],
+            "canvas": [2000, 1400],
             "section": single_section,
             "lon": list(PLOT_LON),
             "face": single_face,
             "date": {
                 "x": 0.11,
-                "y": single_face["topYLeft"] + 0.058,
+                "y": single_face["topYLeft"] + 0.068,
                 "pt": 46,
                 "va": "top",
                 "color": "#171717",
@@ -686,6 +703,7 @@ def _anomaly_cmap():
     from matplotlib import colors
 
     cmap = colors.LinearSegmentedColormap.from_list("subsurface_positive_emphasis", list(ANOMALY_STOPS), N=256)
+    cmap = _cmap_with_ends(cmap, ANOMALY_UNDER, ANOMALY_OVER)
     norm = colors.BoundaryNorm(anomaly_levels(), ncolors=cmap.N, clip=False)
     return cmap, norm
 
@@ -836,7 +854,7 @@ def render_actual_png(path: Path, depth, longitude, anomaly: np.ndarray, tempera
 
     anom_cmap, anom_norm = _anomaly_cmap()
     levels = temperature_levels()
-    temp_cmap = cmocean.cm.thermal
+    temp_cmap = _cmap_with_ends(cmocean.cm.thermal, TEMPERATURE_UNDER, TEMPERATURE_OVER)
     temp_norm = colors.BoundaryNorm(levels, ncolors=temp_cmap.N, clip=False)
     fig = plt.figure(figsize=(20, 20), dpi=100, facecolor="black")
     top = fig.add_axes([0.115, 0.555, 0.855, 0.225])

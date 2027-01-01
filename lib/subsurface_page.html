@@ -588,7 +588,7 @@
         const left = centers[index] - widths[index] / 2;
         const right = centers[index] + widths[index] / 2;
         if (left < box.x + 2 || right > box.x + box.w - 2) fits = false;
-        if (index && left < centers[index - 1] + widths[index - 1] / 2 + (spec.plate ? 22 : 14)) fits = false;
+        if (index && left < centers[index - 1] + widths[index - 1] / 2 + (spec.plate ? 44 : 14)) fits = false;
       }
       if (fits || size <= minSize) break;
       size -= 1;
@@ -596,10 +596,14 @@
     const cap = Math.min(box.w * 0.04, Math.max(8, barH * 0.85));
     const innerLeft = box.x + cap;
     const inner = Math.max(1, box.w - cap * 2);
-    for (let index = 0; index < colors.length; index++) {
-      ctx.fillStyle = colors[index];
-      ctx.fillRect(innerLeft + (index * inner) / colors.length, barY, inner / colors.length + 1, barH);
-    }
+    const ramp = colors.length > 2 ? colors.slice(1, -1) : colors;
+    const gradient = ctx.createLinearGradient(innerLeft, barY, innerLeft + inner, barY);
+    ramp.forEach(function (color, index) {
+      gradient.addColorStop(ramp.length === 1 ? 0 : index / (ramp.length - 1), color);
+    });
+    if (ramp.length === 1) gradient.addColorStop(1, ramp[0]);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(innerLeft, barY, inner, barH);
     ctx.fillStyle = colors[0];
     ctx.beginPath();
     ctx.moveTo(innerLeft, barY);
