@@ -101,7 +101,7 @@ class PageTests(unittest.TestCase):
         self.assertIn("monthly-updates-snow-scenarios", workflow)
         self.assertIn("s3://bennollweather/snow-forecast-monthly", workflow)
         self.assertNotIn("s3://bennollweather/climate_imagery/snow", workflow)
-        self.assertIn("ecmwf-datastores", requirements)
+        self.assertIn("ecmwf-datastores-client", requirements)
         self.assertIn("scikit-learn", requirements)
         self.assertIn("| Monthly snowfall scenarios | 15:41 every day |", readme)
 
