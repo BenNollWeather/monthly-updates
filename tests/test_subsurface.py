@@ -129,18 +129,18 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(dataset_for_year(2024), CMEMS_MY)
         self.assertEqual(dataset_for_year(2025), CMEMS_NRT)
 
-    def test_the_job_checks_four_times_and_leaves_surface_oceans_alone(self) -> None:
+    def test_the_job_checks_after_the_armor3d_release_and_leaves_surface_oceans_alone(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "subsurface.yml").read_text(encoding="utf-8")
         oceans = (ROOT / ".github" / "workflows" / "oceans.yml").read_text(encoding="utf-8")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("monthly-updates-subsurface", workflow)
-        self.assertIn("02:41, 08:41, 14:41, and 20:41 UTC", workflow)
+        self.assertIn("14:41 and 21:41 UTC", workflow)
         self.assertIn("workflow_dispatch", workflow)
         self.assertNotIn("cron:", workflow)
         self.assertNotIn("subsurface_dual", workflow)
         self.assertIn("No new page to upload.", workflow)
         self.assertIn("no-cache, no-store, must-revalidate", workflow)
-        self.assertIn("| Subsurface | 02:41, 08:41, 14:41, and 20:41 every day |", readme)
+        self.assertIn("| Subsurface | 14:41 and 21:41 every day |", readme)
         self.assertIn("| Oceans | 20:41 every day |", readme)
         self.assertIn("20:41 UTC", oceans)
         self.assertNotIn("08:41", oceans)

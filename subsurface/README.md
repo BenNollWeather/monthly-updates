@@ -24,5 +24,7 @@ the log, and still publishes the page when the public extract is behind the
 archive. February 29 is skipped. A run appends at most 14 missing days and
 stops when Copernicus has not published the next day.
 
-EventBridge rule `monthly-updates-subsurface` starts the workflow at 02:41,
-08:41, 14:41, and 20:41 UTC. The surface oceans job stays at 20:41.
+EventBridge rule `monthly-updates-subsurface` starts the workflow at 14:41
+and 21:41 UTC. ARMOR3D near-real-time is the analysis from six days earlier.
+The product manual targets 16:00 UTC, and the subset service can lag the
+files by a few hours. The surface oceans job stays at 20:41.

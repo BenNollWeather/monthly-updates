@@ -1,7 +1,9 @@
 name: Subsurface
 on:
   # EventBridge rule monthly-updates-subsurface fires this at
-  # 02:41, 08:41, 14:41, and 20:41 UTC.
+  # 14:41 and 21:41 UTC. ARMOR3D near-real-time is the analysis
+  # from six days earlier. The manual targets 16:00 UTC, and the
+  # subset service can lag the files by a few hours.
   # A run whose archive day and layout are already published does not upload again.
   # New days need COPERNICUSMARINE_SERVICE_USERNAME and
   # COPERNICUSMARINE_SERVICE_PASSWORD. Without them the append is skipped.
@@ -33,7 +35,7 @@ jobs:
       AWS_PROFILE: ""
       STATUS_S3_PREFIX: ${{ vars.STATUS_S3_PREFIX || 's3://bennollweather/climate_imagery/status' }}
       PRODUCT_ID: subsurface
-      PRODUCT_SCHEDULE: "02:41, 08:41, 14:41, and 20:41 UTC"
+      PRODUCT_SCHEDULE: "14:41 and 21:41 UTC"
       PRODUCT_OUTPUTS_JSON: '["s3://bennollweather/climate/oceans-subsurface","s3://bennollweather/climate/oceans-subsurface/index.json","s3://bennollweather/climate_imagery/subsurface_hovmoller.png","s3://bennollweather/climate_imagery/el_nino_stripes.png","s3://bennollweather/climate_imagery/subsurface_anom_actual.png"]'
       MPLCONFIGDIR: /tmp/matplotlib
       MPLBACKEND: Agg
