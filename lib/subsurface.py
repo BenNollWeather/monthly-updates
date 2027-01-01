@@ -448,7 +448,9 @@ def open_archive():
 
     file_system = s3fs.S3FileSystem(anon=False)
     store = s3fs.S3Map(root=ZARR_URI, s3=file_system, check=False)
-    dataset = xr.open_zarr(store, consolidated=True)
+    # The archive is Zarr format 2. xarray now passes zarr_format through, and
+    # zarr 3 accepts that while still reading and appending this store.
+    dataset = xr.open_zarr(store, consolidated=True, zarr_format=2)
     return dataset, store
 
 
@@ -513,7 +515,7 @@ def _append_optional(group, name: str, value, length: int) -> None:
 def append_record(store, when: date, temperature: np.ndarray, anomaly: np.ndarray, previous: date) -> None:
     import zarr
 
-    group = zarr.open_group(store, mode="a")
+    group = zarr.open_group(store, mode="a", zarr_format=2)
     temp_array = group["temperature"]
     anom_array = group["anomaly"]
     time_array = group["time"]

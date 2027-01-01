@@ -6,6 +6,8 @@ Equatorial Pacific subsurface temperatures, folded in from the private
 
 The daily archive stays private at
 `s3://bennollweather/subsurface_archive/subsurface_daily_archive.zarr`.
+It is a Zarr format 2 store. The job opens it with zarr 3, which current
+xarray requires.
 The page at `/climate/oceans-subsurface` draws from yearly uint8 extracts in
 that same public prefix. Legacy PNGs still overwrite:
 
