@@ -27,6 +27,7 @@ from lib.subsurface import (
     hot_offset,
     mmdd,
     needs_publish,
+    _font,
     pack_year,
     page_layout,
     pending_days,
@@ -155,7 +156,19 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("Franklin ITC", html)
         self.assertIn("const LAYOUT = ", html)
         layout = page_layout()
-        self.assertAlmostEqual(layout["single"]["section"][1], 0.15, places=6)
+        self.assertAlmostEqual(layout["single"]["section"][1], 0.05, places=6)
+        self.assertLess(layout["single"]["canvas"][1], 2000)
+        self.assertLess(layout["compare"]["canvas"][1], 2000)
+        self.assertLess(layout["actual"]["canvas"][1], 2000)
+        compare_bar = layout["compare"]["colorbar"]["box"]
+        self.assertGreater(compare_bar[3] * layout["compare"]["canvas"][1], 100)
+        actual_bar = layout["actual"]["temperatureBar"]["box"]
+        self.assertGreater(actual_bar[3] * layout["actual"]["canvas"][1], 80)
+        self.assertIn("groundColor()", html)
+        self.assertIn("const titleSize = 76", html)
+        self.assertIn("const dateSize = 62", html)
+        self.assertTrue(str(_font("light").get_file()).endswith("LibreFranklin-Light.ttf"))
+        self.assertTrue(str(_font("bold").get_file()).endswith("LibreFranklin-Bold.ttf"))
         self.assertEqual(layout["single"]["lon"], [125, 280])
         self.assertEqual(layout["actual"]["lon"], [120, 280])
         self.assertIn("face", layout["single"])

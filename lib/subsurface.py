@@ -284,13 +284,11 @@ def _top_face(ax: list[float]) -> dict[str, float]:
     }
 
 
-def _inset(ax: list[float], box: list[float]) -> list[float]:
-    return [
-        ax[0] + box[0] * ax[2],
-        ax[1] + box[1] * ax[3],
-        box[2] * ax[2],
-        box[3] * ax[3],
-    ]
+def _legend_plate(panel: list[float]) -> list[float]:
+    """White anomaly plate, tall enough that the labels sit inside it."""
+    width = 0.32
+    height = 0.072
+    return [panel[0] + panel[2] - width - 0.016, panel[1] + 0.018, width, height]
 
 
 @lru_cache(maxsize=1)
@@ -298,11 +296,12 @@ def page_layout() -> dict:
     """Figure boxes for the four in-page graphics. Y grows from the bottom."""
     anomaly = anomaly_palette()
     temperature = temperature_palette()
-    single_bottom = 0.50 - 0.70 / 2
-    single_section = [0.045, single_bottom, 0.910, 0.470]
-    compare_bottom = 0.50 - 0.76 / 2
-    compare_lower = [0.045, compare_bottom, 0.910, 0.285]
-    compare_upper = [0.045, compare_bottom + 0.285, 0.910, 0.285]
+    single_section = [0.045, 0.05, 0.910, 0.66]
+    single_face = _top_face(single_section)
+    compare_bottom = 0.035
+    panel_h = 0.325
+    compare_lower = [0.045, compare_bottom, 0.910, panel_h]
+    compare_upper = [0.045, compare_bottom + panel_h, 0.910, panel_h]
     upper_face = _top_face(compare_upper)
     anomaly_bar = {
         "ticks": [-5, 0, 5, 10, 15],
@@ -321,51 +320,51 @@ def page_layout() -> dict:
         "land": "#d9d9d9",
         "map": {"lon": list(MAP_LON), "lat": list(MAP_LAT)},
         "single": {
-            "canvas": [2000, 2000],
+            "canvas": [2000, 1680],
             "section": single_section,
             "lon": list(PLOT_LON),
-            "face": _top_face(single_section),
+            "face": single_face,
             "date": {
                 "x": 0.11,
-                "y": single_bottom + 0.70 - 0.030 + 0.05,
+                "y": single_face["topYLeft"] + 0.058,
                 "pt": 46,
                 "va": "top",
-                "color": "#ffffff",
-                "stroke": "#111111",
+                "color": "#171717",
+                "stroke": "#f4f5f7",
             },
-            "colorbar": {"box": _inset(single_section, [0.690, 0.022, 0.285, 0.085]), **anomaly_bar},
+            "colorbar": {"box": _legend_plate(single_section), **anomaly_bar},
         },
         "compare": {
-            "canvas": [2000, 2000],
+            "canvas": [2000, 1720],
             "top": compare_upper,
             "bottom": compare_lower,
             "lon": list(PLOT_LON),
             "face": upper_face,
             "date": {
                 "x": 0.11,
-                "y": upper_face["topYLeft"] + 0.018,
+                "y": upper_face["topYLeft"] + 0.02,
                 "pt": 44,
                 "va": "bottom",
-                "color": "#ffffff",
+                "color": "#171717",
                 "stroke": "",
             },
             "year": {"x": 0.015, "y": 0.94, "pt": 52, "color": "#000000"},
-            "colorbar": {"box": _inset(compare_lower, [0.690, 0.022, 0.285, 0.085]), **anomaly_bar},
+            "colorbar": {"box": _legend_plate(compare_lower), **anomaly_bar},
         },
         "actual": {
-            "canvas": [2000, 2000],
+            "canvas": [2000, 1700],
             "left": 0.115,
-            "top": [0.115, 0.555, 0.855, 0.225],
-            "bottom": [0.115, 0.155, 0.855, 0.205],
+            "top": [0.115, 0.5600, 0.855, 0.2471],
+            "bottom": [0.115, 0.1412, 0.855, 0.2294],
             "lon": list(SECTION_LON),
-            "title": {"x": 0.115, "y": 0.950, "pt": 54},
-            "date": {"x": 0.115, "y": 0.903, "pt": 44, "color": "#dddddd"},
-            "anomalyLabel": {"y": 0.835, "pt": 40},
-            "temperatureLabel": {"y": 0.415, "pt": 40},
-            "anomalyBar": {"box": [0.575, 0.835 - 0.009, 0.39, 0.018], "ticks": [-5, 0, 5, 10, 15], "signed": True},
-            "temperatureBar": {"box": [0.575, 0.415 - 0.009, 0.39, 0.018], "ticks": [10, 15, 20, 25, 30, 35], "signed": False},
-            "footerAnomaly": 0.478,
-            "footerTemperature": 0.078,
+            "title": {"x": 0.115, "y": 0.9576, "pt": 54},
+            "date": {"x": 0.115, "y": 0.9106, "pt": 44, "color": "#4d565f"},
+            "anomalyLabel": {"y": 0.8541, "pt": 40},
+            "temperatureLabel": {"y": 0.4118, "pt": 40},
+            "anomalyBar": {"box": [0.50, 0.8247, 0.46, 0.0588], "ticks": [-5, 0, 5, 10, 15], "signed": True},
+            "temperatureBar": {"box": [0.50, 0.3824, 0.46, 0.0588], "ticks": [10, 15, 20, 25, 30, 35], "signed": False},
+            "footerAnomaly": 0.4941,
+            "footerTemperature": 0.0676,
             "footerPt": 38,
             "tickPt": 34,
             "barPt": 30,
@@ -665,23 +664,22 @@ def catch_up(dataset, store, today: date) -> int:
 
 
 def _font(weight: str):
+    """Franklin faces shipped with the repo.
+
+    The notebook used Franklin ITC Bold for titles and year labels, and
+    Franklin ITC Light for credits, ticks, and color bars. Those files are
+    not on the runner, so the same two weights come from Libre Franklin.
+    """
     from matplotlib import font_manager
 
-    names = {
-        "bold": ("FranklinITCStd-Bold.otf", "DejaVuSans-Bold.ttf"),
-        "light": ("FranklinITCStd-Light.otf", "DejaVuSans.ttf"),
+    filename = {
+        "bold": "LibreFranklin-Bold.ttf",
+        "light": "LibreFranklin-Light.ttf",
     }[weight]
-    roots = (
-        Path("/Users/nollb/Downloads/Franklin"),
-        Path("/usr/share/fonts/truetype/dejavu"),
-        Path("/Library/Fonts"),
-    )
-    for folder in roots:
-        for name in names:
-            path = folder / name
-            if path.exists():
-                return font_manager.FontProperties(fname=str(path))
-    return font_manager.FontProperties(family="DejaVu Sans", weight="bold" if weight == "bold" else "regular")
+    path = ROOT / "assets" / "fonts" / filename
+    if not path.is_file():
+        raise RuntimeError(f"Missing font {path}")
+    return font_manager.FontProperties(fname=str(path))
 
 
 def _anomaly_cmap():
@@ -796,7 +794,7 @@ def _anomaly_colorbar(fig, parent, box: list[float]) -> None:
     bar.ax.tick_params(length=0, pad=4, colors="black", labeltop=True, labelbottom=False, top=True, bottom=False)
     for label in bar.ax.get_xticklabels():
         label.set_fontproperties(_font("light"))
-        label.set_fontsize(32)
+        label.set_fontsize(29)
         label.set_color("black")
 
 
@@ -804,7 +802,8 @@ def render_single_png(path: Path, depth, longitude, anomaly: np.ndarray, when: d
     import matplotlib.pyplot as plt
 
     cmap, norm = _anomaly_cmap()
-    section = page_layout()["single"]["section"]
+    # Square notebook canvas. The in-page figure is tighter and does not drive these boxes.
+    section = [0.045, 0.15, 0.910, 0.470]
     fig = plt.figure(figsize=(20, 20), dpi=100, facecolor="black")
     _draw_top_face(fig, section)
     ax = fig.add_axes(section, zorder=3)
@@ -812,7 +811,7 @@ def render_single_png(path: Path, depth, longitude, anomaly: np.ndarray, when: d
     _style_section(ax, PLOT_LON[0], PLOT_LON[1])
     fig.text(
         0.11,
-        page_layout()["single"]["date"]["y"],
+        0.87,
         "Subsurface temperature anomalies on " + ap_day(when, with_year=False),
         color="white",
         fontproperties=_font("bold"),
@@ -822,8 +821,8 @@ def render_single_png(path: Path, depth, longitude, anomaly: np.ndarray, when: d
         zorder=20,
     )
     _anomaly_colorbar(fig, ax, [0.690, 0.022, 0.285, 0.085])
-    fig.text(0.015, 0.012, LEGACY_LEFT, color="white", fontproperties=_font("light"), ha="left", va="bottom", size=22, zorder=200)
-    fig.text(0.985, 0.012, LEGACY_RIGHT, color="white", fontproperties=_font("light"), ha="right", va="bottom", size=22, zorder=200)
+    fig.text(0.015, 0.012, LEGACY_LEFT, color="white", fontproperties=_font("light"), ha="left", va="bottom", size=26, zorder=200)
+    fig.text(0.985, 0.012, LEGACY_RIGHT, color="white", fontproperties=_font("light"), ha="right", va="bottom", size=26, zorder=200)
     fig.savefig(path, dpi=100, facecolor="black", bbox_inches="tight", pad_inches=0)
     plt.close(fig)
 
