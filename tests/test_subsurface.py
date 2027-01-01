@@ -99,6 +99,44 @@ class ScheduleTests(unittest.TestCase):
         self.assertIn(date(2024, 3, 1), days)
         self.assertEqual(len(pending_days(date(2026, 1, 1), date(2026, 2, 1))), 14)
 
+    def test_a_missing_calendar_day_uses_copernicus_for_its_climatology(self) -> None:
+        import xarray as xr
+
+        from lib import subsurface
+
+        depth = np.array([0.0, 10.0])
+        longitude = np.array([120.0, 121.0])
+        dataset = xr.Dataset(
+            {"temperature": (("time", "depth", "longitude"), np.zeros((1, 2, 2)))},
+            coords={
+                "time": np.array(["1993-01-01"], dtype="datetime64[D]"),
+                "depth": depth,
+                "longitude": longitude,
+            },
+        )
+        calls = []
+
+        def fake_download(year, month, day):
+            calls.append((year, month, day))
+            if year > 2002:
+                return None
+            field = xr.DataArray(
+                np.full((depth.size, 2, longitude.size), float(year - 1990)),
+                coords={"depth": depth, "latitude": np.array([-1.0, 1.0]), "longitude": longitude},
+                dims=("depth", "latitude", "longitude"),
+            )
+            return xr.Dataset({"to": field})
+
+        original = subsurface.download_day
+        subsurface.download_day = fake_download
+        try:
+            mean = subsurface.climatology(dataset, 12, 26)
+        finally:
+            subsurface.download_day = original
+        self.assertEqual(calls[0], (1993, 12, 26))
+        self.assertEqual(len(calls), 2025 - 1993 + 1)
+        self.assertTrue(np.allclose(mean, 7.5))
+
     def test_an_unchanged_archive_is_not_published_again(self) -> None:
         state = {"end": "2026-12-25", "layout": LAYOUT_REV}
         public = {"archiveEnd": "2026-12-25", "layout": LAYOUT_REV}

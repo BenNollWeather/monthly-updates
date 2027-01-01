@@ -623,6 +623,36 @@ def on_archive_grid(field, depth: np.ndarray, longitude: np.ndarray) -> np.ndarr
     return fill_along_longitude(np.asarray(mean.values, dtype=float))
 
 
+def _climatology_sample(downloaded, depth: np.ndarray, longitude: np.ndarray) -> np.ndarray:
+    field = downloaded["to"]
+    if "time" in field.dims:
+        field = field.isel(time=0, drop=True)
+    return on_archive_grid(field, depth, longitude)
+
+
+def climatology_from_copernicus(dataset, month: int, day: int) -> np.ndarray:
+    """Mean of one calendar day over 1993–2025, for days the archive never stored."""
+    depth = np.asarray(dataset.depth.values, dtype=float)
+    longitude = np.asarray(dataset.longitude.values, dtype=float)
+    samples = []
+    for year in range(CLIM_START, CLIM_END + 1):
+        try:
+            date(year, month, day)
+        except ValueError:
+            continue
+        downloaded = download_day(year, month, day)
+        if downloaded is None:
+            log(f"No Copernicus field for {year:04d}-{month:02d}-{day:02d}.")
+            continue
+        samples.append(_climatology_sample(downloaded, depth, longitude))
+        log(f"Climatology {year:04d}-{month:02d}-{day:02d} ({len(samples)})")
+    if len(samples) < 10:
+        raise RuntimeError(
+            f"Not enough {CLIM_START}–{CLIM_END} days to climatologize {month:02d}-{day:02d}."
+        )
+    return np.nanmean(np.stack(samples, axis=0), axis=0)
+
+
 def climatology(dataset, month: int, day: int) -> np.ndarray:
     days = archive_dates(dataset)
     picks = [
@@ -630,10 +660,14 @@ def climatology(dataset, month: int, day: int) -> np.ndarray:
         for index, item in enumerate(days)
         if item.month == month and item.day == day and CLIM_START <= item.year <= CLIM_END
     ]
-    if len(picks) < 10:
-        raise RuntimeError(f"Not enough 1993–2025 days to climatologize {month:02d}-{day:02d}.")
-    mean = dataset.temperature.isel(time=picks).mean("time").values
-    return np.asarray(mean, dtype=float)
+    if len(picks) >= 10:
+        mean = dataset.temperature.isel(time=picks).mean("time").values
+        return np.asarray(mean, dtype=float)
+    log(
+        f"The archive has {len(picks)} {month:02d}-{day:02d} days in "
+        f"{CLIM_START}–{CLIM_END}. Building that climatology from Copernicus."
+    )
+    return climatology_from_copernicus(dataset, month, day)
 
 
 def catch_up(dataset, store, today: date) -> int:

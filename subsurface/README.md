@@ -21,7 +21,9 @@ New days are appended from Copernicus Marine ARMOR3D when the GitHub secrets
 `COPERNICUSMARINE_SERVICE_USERNAME` and `COPERNICUSMARINE_SERVICE_PASSWORD`
 are set. Until those exist, the scheduled job skips the download, says so in
 the log, and still publishes the page when the public extract is behind the
-archive. February 29 is skipped. A run appends at most 14 missing days and
+archive. February 29 is skipped. Dec. 26 through Dec. 31 were not in the original
+archive, so the first append of one of those days reads its 1993–2025
+baseline from Copernicus. A run appends at most 14 missing days and
 stops when Copernicus has not published the next day.
 
 EventBridge rule `monthly-updates-subsurface` starts the workflow at 14:41
