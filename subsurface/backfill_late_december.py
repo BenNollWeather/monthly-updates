@@ -184,6 +184,8 @@ def _write_array(array, merged: list[tuple[str, int]], new_rows: np.ndarray) -> 
     out[old_at] = old[old_from]
     out[new_at] = new_rows[new_from]
     array.resize(shape)
+    if int(array.shape[0]) != len(merged):
+        raise RuntimeError(f"The archive array did not grow to {len(merged)} rows, so it was not written.")
     array[:] = out
     del old, out
 
@@ -192,7 +194,8 @@ def insert() -> None:
     import zarr
 
     _sync_down()
-    group = zarr.open_group(LOCAL, mode="a", zarr_format=2)
+    # Consolidated metadata keeps the old length after resize, so ignore it until the rewrite below.
+    group = zarr.open_group(LOCAL, mode="a", zarr_format=2, use_consolidated=False)
     names = ("temperature", "anomaly", "time", "year", "month", "day", "date_folder", "source_file")
     lengths = {name: int(group[name].shape[0]) for name in names}
     if len(set(lengths.values())) != 1:
@@ -224,12 +227,13 @@ def insert() -> None:
     _write_array(group["date_folder"], merged, folders)
     sources = np.asarray(["cmems"] * len(new_dates), dtype=group["source_file"].dtype)
     _write_array(group["source_file"], merged, sources)
+    zarr.consolidate_metadata(LOCAL)
+    group = zarr.open_group(LOCAL, mode="r", zarr_format=2, use_consolidated=True)
     written = [ORIGIN + timedelta(days=int(value)) for value in np.asarray(group["time"][:])]
     if written != sorted(written) or written[-1] != old_dates[-1]:
         raise RuntimeError("The inserted time axis is not chronological, so it was not uploaded.")
-    if any(name.shape[0] != len(written) for name in names):
+    if any(int(group[name].shape[0]) != len(written) for name in names):
         raise RuntimeError("Archive lengths diverged during the insert, so it was not uploaded.")
-    zarr.consolidate_metadata(LOCAL)
     log(f"Local archive has {len(written)} days, {written[0].isoformat()} through {written[-1].isoformat()}.")
     _sync_up()
     log("Uploaded the inserted archive.")
