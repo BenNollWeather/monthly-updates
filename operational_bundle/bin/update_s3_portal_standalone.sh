@@ -316,19 +316,20 @@ def site_nav(current):
     return f'<nav aria-label="Sections">\n{inner}\n    </nav>'
 
 GALLERY_NAV_CSS = """
-    nav { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    nav a, nav summary { color: inherit; text-decoration: none; border: 1px solid #c8ccd2; border-radius: 999px; padding: 7px 11px; background: #fff; font: inherit; cursor: pointer; }
+    nav { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; padding: 8px 0; border-top: 1px solid #141414; border-bottom: 1px solid #141414; }
+    nav a, nav summary { color: inherit; text-decoration: none; background: none; border: 0; border-radius: 0; padding: 4px 0; font: 600 15px/1.2 "Libre Franklin", sans-serif; cursor: pointer; }
     nav > a, nav > .menu > summary { display: inline-block; }
     nav summary { list-style: none; }
     nav summary::-webkit-details-marker { display: none; }
-    nav summary::after { content: ""; display: inline-block; margin-left: 7px; border-width: 4px 4px 0; border-style: solid; border-color: currentColor transparent transparent; vertical-align: 2px; }
-    nav a:hover, nav summary:hover, nav summary:focus-visible { text-decoration: underline; }
-    nav a[aria-current="page"], nav .menu:has(a[aria-current="page"]) > summary { background: #e7eef8; border-color: #8aa8cc; font-weight: 700; }
+    nav a:hover, nav a:focus-visible, nav summary:hover, nav summary:focus-visible { text-decoration: underline; }
     nav .menu { position: relative; }
     nav > details.menu:last-of-type > .panel { left: auto; right: 0; }
-    nav .panel { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; display: grid; gap: 6px; min-width: 190px; padding: 8px; border: 1px solid #d9dce1; border-radius: 12px; background: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
-    nav .panel a, nav .panel summary { display: block; text-align: left; }
-    nav .menu .menu .panel { position: static; min-width: 0; margin-top: 6px; padding: 0 0 0 8px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+    nav .panel { position: absolute; z-index: 30; top: calc(100% + 9px); left: 0; display: grid; min-width: 220px; padding: 8px 0; background: #fff; border: 1px solid #141414; border-radius: 0; box-shadow: none; }
+    nav .panel a, nav .panel summary { display: block; padding: 6px 14px; font-weight: 500; text-align: left; box-shadow: none; }
+    nav .menu .menu .panel { position: static; min-width: 0; margin-top: 0; padding: 0 0 4px 14px; border: 0; background: transparent; box-shadow: none; }
+    nav .menu .menu .panel a, nav .menu .menu .panel summary { font-size: 14px; color: #5c636a; }
+    nav a[aria-current="page"], nav details[open] > summary, nav .menu:has(a[aria-current="page"]) > summary { box-shadow: inset 0 -2px 0 #141414; font-weight: 700; }
+    nav .menu .menu .panel a[aria-current="page"] { color: inherit; box-shadow: inset 0 -2px 0 #141414; }
     @media (max-width: 650px) {
       nav { position: relative; align-items: flex-start; }
       nav > details.menu { position: static; }
@@ -342,9 +343,12 @@ GALLERY_NAV_CSS = """
       }
     }
     @media (prefers-color-scheme: dark) {
-      nav a, nav summary, nav .panel { background: #1b1e24; border-color: #373c46; }
-      nav a[aria-current="page"], nav .menu:has(a[aria-current="page"]) > summary { background: #29394d; border-color: #6086ad; }
+      nav { border-color: #f3f1ea; }
+      nav .panel { background: #1b1e24; border-color: #f3f1ea; }
       nav .menu .menu .panel { background: transparent; border-color: transparent; }
+      nav .menu .menu .panel a, nav .menu .menu .panel summary { color: #a7aeb6; }
+      nav a[aria-current="page"], nav details[open] > summary, nav .menu:has(a[aria-current="page"]) > summary { box-shadow: inset 0 -2px 0 #f3f1ea; }
+      nav .menu .menu .panel a[aria-current="page"] { color: inherit; box-shadow: inset 0 -2px 0 #f3f1ea; }
     }
 """.strip("\n")
 BRAND_CSS = """
@@ -446,9 +450,8 @@ page = f"""<!doctype html>
       position: sticky;
       top: 0;
       z-index: 5;
-      padding: 18px 24px;
+      padding: 18px 24px 0;
       background: rgba(255,255,255,.96);
-      border-bottom: 1px solid #d9dce1;
       backdrop-filter: blur(8px);
     }}
     h1 {{ margin: 0 0 5px; font-size: 25px; }}
@@ -499,9 +502,9 @@ page = f"""<!doctype html>
     .empty {{ padding: 30px; text-align: center; }}
     @media (prefers-color-scheme: dark) {{
       body {{ background: #111317; color: #f3f4f6; }}
-      header {{ background: rgba(20,22,26,.96); border-color: #333842; }}
+      header {{ background: rgba(20,22,26,.96); }}
       header p, .count, .details {{ color: #aeb4bd; }}
-      nav a, .card, .view-button {{ background: #1b1e24; border-color: #373c46; }}
+      .card, .view-button {{ background: #1b1e24; border-color: #373c46; }}
       .view-button[aria-pressed="true"] {{ background: #29394d; border-color: #6086ad; }}
       .image-link {{ background: #242830; }}
       .filename {{ color: #7db7ff; }}
