@@ -177,7 +177,8 @@ class PageTests(unittest.TestCase):
         self.assertEqual(payload["rank"], "Categorized by strength")
         self.assertEqual(rank_text(np.zeros((2, 2))), "No atmospheric river")
         weather = html.split("<summary>Weather</summary>", 1)[1].split("<summary>Graphics</summary>", 1)[0]
-        self.assertLess(weather.index('href="/weather/temperature-minimum"'), weather.index('href="/weather/atmospheric-rivers"'))
+        self.assertLess(weather.index('href="/weather/temperature-minimum"'), weather.index('href="/weather/tropical-cyclones"'))
+        self.assertLess(weather.index('href="/weather/tropical-cyclones">Tropical cyclones</a>'), weather.index('href="/weather/atmospheric-rivers"'))
         self.assertLess(weather.index('href="/weather/atmospheric-rivers"'), weather.index('href="/weather/snow-day">Snow day predictor</a>'))
         self.assertLess(weather.index("<summary>Temperatures</summary>"), weather.index("Atmospheric rivers"))
         self.assertEqual(weather.count('href="/weather/atmospheric-rivers"'), 1)
@@ -202,6 +203,10 @@ class PageTests(unittest.TestCase):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertLess(
                 text.index('link("/weather/temperature-minimum", "Minimum")'),
+                text.index('link("/weather/tropical-cyclones", "Tropical cyclones")'),
+            )
+            self.assertLess(
+                text.index('link("/weather/tropical-cyclones", "Tropical cyclones")'),
                 text.index('link("/weather/atmospheric-rivers", "Atmospheric rivers")'),
             )
             self.assertLess(

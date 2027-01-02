@@ -1243,6 +1243,7 @@ def _site_nav(current: str) -> str:
         link("/weather/temperature-minimum", "Minimum"),
         "</div>",
         "</details>",
+        link("/weather/tropical-cyclones", "Tropical cyclones"),
         link("/weather/atmospheric-rivers", "Atmospheric rivers"),
         link("/weather/snow-day", "Snow day predictor"),
         "</div>",
